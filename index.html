@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mask Garden</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: #15151a;
+    overflow: hidden;
+    font-family: Georgia, 'Times New Roman', serif;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  #stage {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  #hint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(240, 235, 220, 0.28);
+    font-size: 15px;
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    text-align: center;
+    transition: opacity 0.6s ease;
+  }
+  #clearBtn {
+    position: fixed;
+    top: 18px;
+    right: 20px;
+    background: transparent;
+    border: 1px solid rgba(240, 235, 220, 0.25);
+    color: rgba(240, 235, 220, 0.55);
+    font-family: Georgia, serif;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    padding: 6px 14px;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.25s ease;
+  }
+  #clearBtn:hover {
+    border-color: rgba(240, 235, 220, 0.6);
+    color: rgba(240, 235, 220, 0.9);
+  }
+  #gallery {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    gap: 10px;
+    padding: 14px 18px;
+    overflow-x: auto;
+    align-items: center;
+    background: linear-gradient(to top, rgba(10,10,13,0.85), rgba(10,10,13,0));
+  }
+  .thumb {
+    flex: 0 0 auto;
+    width: 62px;
+    height: 62px;
+    border-radius: 10px;
+    background: #1c1c22;
+    cursor: pointer;
+    border: 1px solid rgba(240,235,220,0.12);
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.3s ease;
+  }
+  .thumb:hover {
+    transform: translateY(-3px);
+  }
+  .thumb.pulse {
+    border-color: rgba(240,235,220,0.8);
+    box-shadow: 0 0 14px 2px rgba(240,235,220,0.35);
+  }
+</style>
+</head>
+<body>
+
+<canvas id="stage"></canvas>
+<div id="hint">draw a single curve &mdash; click and drag</div>
+<button id="clearBtn">clear</button>
+<div id="gallery"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';document.head.appendChild(s);"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- setup ----------
+  var stage = document.getElementById('stage');
+  var ctx = stage.getContext('2d');
+  var hint = document.getElementById('hint');
+  var galleryEl = document.getElementById('gallery');
+  var clearBtn = document.getElementById('clearBtn');
+
+  var BG = '#15151a';
+  var DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    stage.width = w * DPR;
+    stage.height = h * DPR;
+    stage.style.width = w + 'px';
+    stage.style.height = h + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    paintBackground();
+    if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+  }
+
+  function paintBackground() {
+    ctx.fillStyle = BG;
+    ctx.fillRect(0, 0, stage.width, stage.height);
+  }
+
+  // ---------- palettes (flat, limited, Matisse/Miro-ish) ----------
+  var PALETTES = [
+    ['#e94f37', '#f9c80e', '#3d348b', '#f7f3e9'],
+    ['#c0392b', '#f1c40f', '#16a085', '#ecf0f1'],
+    ['#0d3b66', '#f4d35e', '#ee964b', '#f95738'],
+    ['#2a9d8f', '#e9c46a', '#f4a261', '#e76f51'],
+    ['#e63946', '#a8dadc', '#457b9d', '#f1faee']
+  ];
+
+  function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  // ---------- geometry helpers ----------
+  // resample raw drawn points into N evenly-spaced-by-arclength points,
+  // carrying interpolated timestamps along for speed calc later.
+  function resamplePath(points, n) {
+    if (points.length < 2) return points.slice();
+    var dists = [0];
+    for (var i = 1; i < points.length; i++) {
+      var dx = points[i].x - points[i - 1].x, dy = points[i].y - points[i - 1].y;
+      dists.push(dists[i - 1] + Math.sqrt(dx * dx + dy * dy));
+    }
+    var total = dists[dists.length - 1] || 1;
+    var out = [];
+    var seg = 0;
+    for (var k = 0; k <= n; k++) {
+      var target = (total * k) / n;
+      while (seg < dists.length - 2 && dists[seg + 1] < target) seg++;
+      var d0 = dists[seg], d1 = dists[seg + 1] || d0 + 0.0001;
+      var f = d1 > d0 ? (target - d0) / (d1 - d0) : 0;
+      var p0 = points[seg], p1 = points[seg + 1] || p0;
+      out.push({
+        x: p0.x + (p1.x - p0.x) * f,
+        y: p0.y + (p1.y - p0.y) * f,
+        t: p0.t + (p1.t - p0.t) * f
+      });
+    }
+    return out;
+  }
+
+  function smoothPoints(points, passes) {
+    var pts = points.map(function (p) { return { x: p.x, y: p.y, t: p.t }; });
+    for (var pass = 0; pass < passes; pass++) {
+      var next = pts.map(function (p) { return { x: p.x, y: p.y, t: p.t }; });
+      for (var i = 1; i < pts.length - 1; i++) {
+        next[i].x = (pts[i - 1].x + pts[i].x * 2 + pts[i + 1].x) / 4;
+        next[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      }
+      pts = next;
+    }
+    return pts;
+  }
+
+  function pathLength(points) {
+    var len = 0;
+    for (var i = 1; i < points.length; i++) {
+      var dx = points[i].x - points[i - 1].x, dy = points[i].y - points[i - 1].y;
+      len += Math.sqrt(dx * dx + dy * dy);
+    }
+    return len;
+  }
+
+  function curvatureAt(points, i) {
+    if (i <= 0 || i >= points.length - 1) return 0;
+    var a = points[i - 1], b = points[i], c = points[i + 1];
+    var v1x = b.x - a.x, v1y = b.y - a.y;
+    var v2x = c.x - b.x, v2y = c.y - b.y;
+    var l1 = Math.sqrt(v1x * v1x + v1y * v1y) || 0.0001;
+    var l2 = Math.sqrt(v2x * v2x + v2y * v2y) || 0.0001;
+    var dot = (v1x * v2x + v1y * v2y) / (l1 * l2);
+    dot = Math.max(-1, Math.min(1, dot));
+    return Math.acos(dot); // 0 = straight, up to PI = sharp turn
+  }
+
+  function normalAt(points, i) {
+    var a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
+    var dx = b.x - a.x, dy = b.y - a.y;
+    var len = Math.sqrt(dx * dx + dy * dy) || 0.0001;
+    return { x: -dy / len, y: dx / len };
+  }
+
+  // ---------- mask (shape) generation ----------
+  // builds a normalized (0..1) description so it can be redrawn at any size
+  function buildMask(rawPoints, stageW, stageH) {
+    var N = 42;
+    var resampled = resamplePath(rawPoints, N);
+    var smoothed = smoothPoints(resampled, 3);
+    var len = pathLength(smoothed);
+
+    var palette = pick(PALETTES);
+    var seed = Math.random();
+
+    // width profile: thick in the middle, tapering at ends, with gentle noise
+    var baseWidth = Math.max(18, Math.min(70, len * 0.09));
+    var widthNoise = [];
+    for (var i = 0; i <= N; i++) {
+      var taper = Math.sin(Math.PI * (i / N));
+      var wobble = 0.75 + 0.5 * Math.sin(i * 0.6 + seed * 20) + 0.25 * Math.sin(i * 1.7 + seed * 7);
+      widthNoise.push(Math.max(0.15, taper * wobble));
+    }
+
+    var normPts = smoothed.map(function (p) {
+      return { x: p.x / stageW, y: p.y / stageH };
+    });
+    var normWidth = widthNoise.map(function (w) { return (w * baseWidth) / stageW; });
+
+    // secondary biomorphic blobs scattered along the curve (Miro-style accents)
+    var blobCount = 2 + Math.floor(Math.random() * 3);
+    var blobs = [];
+    for (var b = 0; b < blobCount; b++) {
+      var idx = Math.floor(rand(0.1, 0.9) * N);
+      var pt = smoothed[idx] || smoothed[0];
+      var r = rand(0.02, 0.06) * Math.max(stageW, stageH) / stageW;
+      var petals = 5 + Math.floor(rand(0, 4));
+      var irregular = [];
+      for (var pi = 0; pi < petals; pi++) {
+        irregular.push(rand(0.55, 1.25));
+      }
+      blobs.push({
+        cx: pt.x / stageW + rand(-0.03, 0.03),
+        cy: pt.y / stageH + rand(-0.03, 0.03),
+        r: r,
+        petals: petals,
+        irregular: irregular,
+        color: pick(palette),
+        rot: rand(0, Math.PI * 2)
+      });
+    }
+
+    // one or two small "eye" dots near a high-curvature point, for mask character
+    var curvatures = smoothed.map(function (p, i) { return curvatureAt(smoothed, i); });
+    var maxCurveIdx = curvatures.indexOf(Math.max.apply(null, curvatures));
+    var eyeAnchor = smoothed[maxCurveIdx] || smoothed[Math.floor(N / 2)];
+    var eyeCount = Math.random() < 0.6 ? 2 : 1;
+    var eyes = [];
+    for (var e = 0; e < eyeCount; e++) {
+      eyes.push({
+        cx: eyeAnchor.x / stageW + rand(-0.05, 0.05) + e * rand(0.03, 0.07),
+        cy: eyeAnchor.y / stageH + rand(-0.04, 0.04),
+        r: rand(0.006, 0.014),
+        color: pick(palette.filter(function (c) { return c !== palette[0]; }).concat(palette[0]))
+      });
+    }
+
+    var primaryColor = pick(palette);
+    var outlineChance = Math.random() < 0.4;
+
+    return {
+      points: normPts,
+      widths: normWidth,
+      palette: palette,
+      primaryColor: primaryColor,
+      blobs: blobs,
+      eyes: eyes,
+      outline: outlineChance,
+      audio: buildAudioProfile(smoothed, curvatures, len)
+    };
+  }
+
+  function ribbonOutline(pts, widths, w, h) {
+    var left = [], right = [];
+    for (var i = 0; i < pts.length; i++) {
+      var idxPrev = Math.max(0, i - 1), idxNext = Math.min(pts.length - 1, i + 1);
+      var a = { x: pts[idxPrev].x * w, y: pts[idxPrev].y * h };
+      var c = { x: pts[idxNext].x * w, y: pts[idxNext].y * h };
+      var dx = c.x - a.x, dy = c.y - a.y;
+      var l = Math.sqrt(dx * dx + dy * dy) || 0.0001;
+      var nx = -dy / l, ny = dx / l;
+      var px = pts[i].x * w, py = pts[i].y * h;
+      var hw = (widths[i] * w) / 2;
+      left.push({ x: px + nx * hw, y: py + ny * hw });
+      right.push({ x: px - nx * hw, y: py - ny * hw });
+    }
+    return left.concat(right.reverse());
+  }
+
+  function drawSmoothPolygon(ctx2, poly) {
+    if (poly.length < 3) return;
+    ctx2.beginPath();
+    ctx2.moveTo((poly[0].x + poly[1].x) / 2, (poly[0].y + poly[1].y) / 2);
+    for (var i = 1; i < poly.length; i++) {
+      var next = poly[(i + 1) % poly.length];
+      var midX = (poly[i].x + next.x) / 2, midY = (poly[i].y + next.y) / 2;
+      ctx2.quadraticCurveTo(poly[i].x, poly[i].y, midX, midY);
+    }
+    ctx2.closePath();
+  }
+
+  function drawBlob(ctx2, blob, w, h) {
+    var cx = blob.cx * w, cy = blob.cy * h, R = blob.r * w;
+    ctx2.beginPath();
+    for (var i = 0; i <= blob.petals; i++) {
+      var a = blob.rot + (i / blob.petals) * Math.PI * 2;
+      var rr = R * blob.irregular[i % blob.irregular.length];
+      var x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      if (i === 0) ctx2.moveTo(x, y);
+      else {
+        var pa = blob.rot + ((i - 0.5) / blob.petals) * Math.PI * 2;
+        var pr = R * blob.irregular[(i - 1 + blob.irregular.length) % blob.irregular.length] * 1.15;
+        ctx2.quadraticCurveTo(cx + Math.cos(pa) * pr, cy + Math.sin(pa) * pr, x, y);
+      }
+    }
+    ctx2.closePath();
+    ctx2.fillStyle = blob.color;
+    ctx2.globalAlpha = 0.92;
+    ctx2.fill();
+    ctx2.globalAlpha = 1;
+  }
+
+  function renderMask(ctx2, mask, w, h) {
+    // secondary blobs first (they sit under the main ribbon slightly)
+    mask.blobs.forEach(function (b) { drawBlob(ctx2, b, w, h); });
+
+    var poly = ribbonOutline(mask.points, mask.widths, w, h);
+    drawSmoothPolygon(ctx2, poly);
+    ctx2.fillStyle = mask.primaryColor;
+    ctx2.fill();
+    if (mask.outline) {
+      ctx2.lineWidth = Math.max(1, w * 0.0025);
+      ctx2.strokeStyle = 'rgba(20,18,16,0.55)';
+      ctx2.stroke();
+    }
+
+    // eyes on top
+    mask.eyes.forEach(function (eye) {
+      ctx2.beginPath();
+      ctx2.arc(eye.cx * w, eye.cy * h, eye.r * w, 0, Math.PI * 2);
+      ctx2.fillStyle = eye.color;
+      ctx2.fill();
+    });
+  }
+
+  function drawMaskOnStage(mask) {
+    paintBackground();
+    renderMask(ctx, mask, stage.width / DPR, stage.height / DPR);
+  }
+
+  // ---------- audio profile ----------
+  // curve -> pitch contour (height), curvature -> filter movement, speed -> vibrato/timbre
+  function buildAudioProfile(smoothedPoints, curvatures, lenPx) {
+    var M = smoothedPoints.length;
+    var minFreq = 174.6, maxFreq = 880; // roughly F3 to A5
+    var duration = Math.max(1.1, Math.min(3.2, lenPx / 650));
+
+    // speed: derived from interpolated timestamps carried through resample
+    var speeds = [];
+    for (var i = 1; i < M; i++) {
+      var dt = Math.max(1, smoothedPoints[i].t - smoothedPoints[i - 1].t);
+      speeds.push(1000 / dt); // arclength-step per second, roughly
+    }
+    var maxSpeed = Math.max.apply(null, speeds.concat([1]));
+    var minSpeed = Math.min.apply(null, speeds.concat([0]));
+    var speedRange = Math.max(0.001, maxSpeed - minSpeed);
+
+    var maxCurve = Math.max.apply(null, curvatures.concat([0.01]));
+
+    var samples = [];
+    for (var k = 0; k < M; k++) {
+      samples.push({
+        y: smoothedPoints[k].y,
+        curvature: curvatures[k] || 0,
+        speed: speeds[Math.min(speeds.length - 1, k)] || 0
+      });
+    }
+
+    var ys = smoothedPoints.map(function (p) { return p.y; });
+    var yMin = Math.min.apply(null, ys), yMax = Math.max.apply(null, ys);
+    var yRange = Math.max(1, yMax - yMin);
+
+    var freqSamples = [];
+    var filterSamples = [];
+    var vibratoSamples = [];
+    for (var s = 0; s < M; s++) {
+      var yn = 1 - (samples[s].y - yMin) / yRange; // higher on screen -> higher pitch
+      var freq = minFreq * Math.pow(maxFreq / minFreq, yn);
+      var cn = Math.max(0, Math.min(1, samples[s].curvature / maxCurve));
+      var cutoff = 350 + cn * 3800;
+      var sn = Math.max(0, Math.min(1, (samples[s].speed - minSpeed) / speedRange));
+      freqSamples.push(freq);
+      filterSamples.push(cutoff);
+      vibratoSamples.push(0.02 + sn * 0.4);
+      var time = (s / (M - 1)) * duration;
+      freqSamples[s] = { v: freq, t: time };
+      filterSamples[s] = { v: cutoff, t: time };
+      vibratoSamples[s] = { v: 0.02 + sn * 0.4, t: time };
+    }
+
+    return { freqSamples: freqSamples, filterSamples: filterSamples, vibratoSamples: vibratoSamples, duration: duration };
+  }
+
+  // ---------- audio playback (Tone.js) ----------
+  // audio is entirely best-effort: if Tone.js fails to load (blocked CDN,
+  // offline, etc.) drawing and shape generation must keep working regardless.
+  var reverb = null, delay = null, audioReady = false;
+
+  function hasTone() {
+    return typeof Tone !== 'undefined';
+  }
+
+  function ensureAudioChain() {
+    if (audioReady || !hasTone()) return;
+    try {
+      reverb = new Tone.Reverb({ decay: 2.4, wet: 0.32, preDelay: 0.02 }).toDestination();
+      delay = new Tone.PingPongDelay({ delayTime: 0.18, feedback: 0.15, wet: 0.12 }).connect(reverb);
+      audioReady = true;
+    } catch (err) {
+      console.warn('Mask Garden: audio chain failed to init', err);
+    }
+  }
+
+  function playMask(mask) {
+    if (!hasTone()) return;
+    ensureAudioChain();
+    if (!audioReady) return;
+    try {
+      if (Tone.context.state !== 'running') Tone.start();
+    } catch (err) {
+      console.warn('Mask Garden: could not start audio context', err);
+      return;
+    }
+
+    var osc = new Tone.Oscillator({ type: 'sine' });
+    var osc2 = new Tone.Oscillator({ type: 'triangle', detune: 6 });
+    var filter = new Tone.Filter({ frequency: 400, type: 'lowpass', Q: 1.2 });
+    var vibrato = new Tone.Vibrato({ frequency: 5, depth: 0.05 });
+    var gain = new Tone.Gain(0);
+
+    osc.connect(vibrato);
+    osc2.connect(vibrato);
+    vibrato.connect(filter);
+    filter.connect(gain);
+    gain.connect(delay);
+
+    var now = Tone.now();
+    var dur = mask.audio.duration;
+
+    osc.volume.value = -8;
+    osc2.volume.value = -18;
+
+    osc.start(now);
+    osc2.start(now);
+
+    mask.audio.freqSamples.forEach(function (fs) {
+      osc.frequency.linearRampToValueAtTime(fs.v, now + fs.t + 0.001);
+      osc2.frequency.linearRampToValueAtTime(fs.v * 1.003, now + fs.t + 0.001);
+    });
+    mask.audio.filterSamples.forEach(function (cs) {
+      filter.frequency.linearRampToValueAtTime(cs.v, now + cs.t + 0.001);
+    });
+    mask.audio.vibratoSamples.forEach(function (vs) {
+      vibrato.depth.linearRampToValueAtTime(vs.v, now + vs.t + 0.001);
+    });
+
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(0.7, now + Math.min(0.15, dur * 0.2));
+    gain.gain.setValueAtTime(0.7, now + Math.max(0, dur - 0.3));
+    gain.gain.linearRampToValueAtTime(0, now + dur);
+
+    var stopAt = dur + 0.4;
+    setTimeout(function () {
+      osc.stop();
+      osc2.stop();
+      osc.dispose(); osc2.dispose();
+      filter.dispose(); vibrato.dispose(); gain.dispose();
+    }, stopAt * 1000);
+  }
+
+  // ---------- gallery ----------
+  var masks = [];
+
+  function addToGallery(mask) {
+    var canvas = document.createElement('canvas');
+    canvas.className = 'thumb';
+    var size = 62 * DPR;
+    canvas.width = size;
+    canvas.height = size;
+    var tctx = canvas.getContext('2d');
+    tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    tctx.fillStyle = BG;
+    tctx.fillRect(0, 0, 62, 62);
+    renderMask(tctx, mask, 62, 62);
+
+    canvas.addEventListener('click', function () {
+      drawMaskOnStage(mask);
+      playMask(mask);
+      canvas.classList.add('pulse');
+      setTimeout(function () { canvas.classList.remove('pulse'); }, 700);
+    });
+
+    galleryEl.appendChild(canvas);
+    mask.thumbEl = canvas;
+  }
+
+  // ---------- drawing interaction ----------
+  var drawing = false;
+  var rawPoints = [];
+
+  function pointerPos(e) {
+    var rect = stage.getBoundingClientRect();
+    var x = (e.clientX !== undefined ? e.clientX : e.touches[0].clientX) - rect.left;
+    var y = (e.clientY !== undefined ? e.clientY : e.touches[0].clientY) - rect.top;
+    return { x: x, y: y, t: performance.now() };
+  }
+
+  function onDown(e) {
+    if (hasTone()) {
+      try { if (Tone.context.state !== 'running') Tone.start(); } catch (err) { /* ignore, audio is best-effort */ }
+    }
+    drawing = true;
+    rawPoints = [pointerPos(e)];
+    hint.style.opacity = '0';
+    paintBackground();
+    if (masks.length) {
+      ctx.globalAlpha = 0.15;
+      renderMask(ctx, masks[masks.length - 1], stage.width / DPR, stage.height / DPR);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function onMove(e) {
+    if (!drawing) return;
+    var p = pointerPos(e);
+    var last = rawPoints[rawPoints.length - 1];
+    var dx = p.x - last.x, dy = p.y - last.y;
+    if (dx * dx + dy * dy < 4) return; // throttle tiny moves
+    rawPoints.push(p);
+
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.strokeStyle = 'rgba(240,235,220,0.8)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  function onUp() {
+    if (!drawing) return;
+    drawing = false;
+    if (rawPoints.length < 5 || pathLength(rawPoints) < 40) {
+      // too short / accidental click — redraw last mask if any, else blank
+      if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+      else paintBackground();
+      return;
+    }
+    var mask = buildMask(rawPoints, stage.width / DPR, stage.height / DPR);
+    masks.push(mask);
+    drawMaskOnStage(mask);
+    playMask(mask);
+    addToGallery(mask);
+  }
+
+  stage.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  stage.addEventListener('touchstart', function (e) { e.preventDefault(); onDown(e); }, { passive: false });
+  stage.addEventListener('touchmove', function (e) { e.preventDefault(); onMove(e); }, { passive: false });
+  stage.addEventListener('touchend', function (e) { e.preventDefault(); onUp(e); }, { passive: false });
+
+  clearBtn.addEventListener('click', function () {
+    paintBackground();
+    hint.style.opacity = masks.length ? '0' : '1';
+  });
+
+  window.addEventListener('resize', resize);
+  resize();
+})();
+</script>
+</body>
+</html>
