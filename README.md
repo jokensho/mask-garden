@@ -6,7 +6,7 @@ No build step, no dependencies beyond Tone.js loaded from CDN. Open `index.html`
 
 ## Status
 
-First working prototype. Single curve type (freehand drag), single sound-mapping approach, in-memory only (nothing persists across a page reload). This is meant to feel like a toy you leave open and idly play with, not a finished instrument.
+Drawing, shape/sound generation, and gallery are working. Composition mode (arranging multiple masks into one piece) is in progress — see below. Still in-memory only (nothing persists across a page reload), and still meant to feel like a toy you leave open and idly play with, not a finished instrument.
 
 ## How it works
 
@@ -25,20 +25,26 @@ These are scheduled as `linearRampToValueAtTime` automation on a two-oscillator 
 
 **Resilience.** Drawing and shape generation never depend on Tone.js loading successfully — audio calls are guarded and fail silently (with a console warning) if the CDN script doesn't load, so the toy stays usable even audio-less.
 
+**Composition mode (in progress).** A "compose" toggle switches the stage from drawing into arranging: click a gallery thumbnail to drop that mask onto a shared canvas, drag it to reposition, scroll to resize, double-click to remove. Two of the open design questions from planning were deliberately left as user choices rather than decided in code: layout is freeform (you place and size each mask yourself — no auto-arrange), and playback is a toggle between "layered" (every placed mask sounds at once) and "sequence" (masks play left-to-right in the order they sit on the canvas, each staggered by roughly its own duration). "play piece" triggers playback in whichever mode is selected.
+
 ## Known limitations
 
 - Nothing persists across a reload — no save/load, no export.
 - One curve style (freehand only — no click-to-place bezier control points yet).
 - One sound-mapping approach; no alternate timbre/scale modes.
-- No way to compose multiple masks together into a larger piece.
+- Composition is spatial/freeform only so far — no timeline view, no per-instance volume/mute, no way to save a composed piece separately from the session.
 
 ## Roadmap / ideas (not yet built)
 
-- **Composition mode**: a way to arrange multiple drawn masks into a single audiovisual piece — spatial layout on a shared canvas plus a way to sequence or layer their sounds (timeline, or triggering masks as a chord/loop).
-- **Sharing**: export a mask (or a composed piece) as a shareable artifact — a link, a recorded clip, or a compact serialized format others could load and replay or remix.
+- **Composition mode** — in progress, see above. Still open: per-instance mixing (volume, mute, maybe pitch-shift per placement), and whether a "piece" becomes its own save-able object distinct from a single mask.
+- **Bezier / de Casteljau curve mode**: an alternate curve-input style alongside freehand — click to place control points, watch the de Casteljau construction (the classic recursive-interpolation animation) sketch the curve, then generate the mask from that instead of a raw drag. Different input feel (deliberate/geometric vs. gestural), same downstream shape/sound pipeline.
+- **Live-modulatable LFO / performance mode**: expose a mask's curve as an actual live-modulation source — Web MIDI or Web Audio params — so it can drive an external synth or plugin in real time, not just play itself back once. Turns a mask from a fixed recording into a reusable modulation shape.
+- **Ambient / idle mode**: when nobody's interacted with it for a while, the toy starts generating its own slow drifting curves — a generative wall piece / screensaver mode rather than only a session toy.
+- **Journaling / mood-diary mode**: draw one mask a day and watch the garden accumulate into a visual-audio record over time. Needs persistence first (see below), but the gallery/mask data structures already fit this shape.
+- **Physical bridge**: export a mask's shape as SVG for laser-cutting or textile/print production — an actual paper cutout or fabric piece, which is very on-theme given the Matisse reference.
+- **Sharing**: export a mask (or a composed piece) as a shareable artifact — a link, a recorded clip, or a compact serialized format others could load, replay, or remix.
 - **Reach into existing channels**: send/receive masks through the communication tools people already use (chat, messaging) rather than requiring a dedicated app — exact mechanism (file, embed, bot) still open.
-- Persistence (save/load a session or a single mask).
-- Additional curve-input styles (click-drag bezier control points, as originally scoped alongside freehand).
+- Persistence (save/load a session or a single mask) — a prerequisite for journaling mode and for most sharing approaches.
 
 ## Files
 

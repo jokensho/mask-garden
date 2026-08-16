@@ -35,10 +35,17 @@
     text-align: center;
     transition: opacity 0.6s ease;
   }
-  #clearBtn {
+  #controls {
     position: fixed;
     top: 18px;
     right: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    z-index: 5;
+  }
+  .ctrlBtn {
     background: transparent;
     border: 1px solid rgba(240, 235, 220, 0.25);
     color: rgba(240, 235, 220, 0.55);
@@ -50,9 +57,27 @@
     cursor: pointer;
     transition: all 0.25s ease;
   }
-  #clearBtn:hover {
+  .ctrlBtn:hover {
     border-color: rgba(240, 235, 220, 0.6);
     color: rgba(240, 235, 220, 0.9);
+  }
+  .ctrlBtn.active {
+    border-color: rgba(255, 214, 10, 0.75);
+    color: #ffd60a;
+  }
+  #composeBar {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: all 0.25s ease;
+  }
+  #composeBar.show {
+    max-height: 140px;
+    opacity: 1;
   }
   #gallery {
     position: fixed;
@@ -89,7 +114,14 @@
 
 <canvas id="stage"></canvas>
 <div id="hint">draw a single curve &mdash; click and drag</div>
-<button id="clearBtn">clear</button>
+<div id="controls">
+  <button id="composeBtn" class="ctrlBtn">compose</button>
+  <button id="clearBtn" class="ctrlBtn">clear</button>
+  <div id="composeBar">
+    <button id="playbackModeBtn" class="ctrlBtn">layered</button>
+    <button id="playPieceBtn" class="ctrlBtn">play piece</button>
+  </div>
+</div>
 <div id="gallery"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';document.head.appendChild(s);"></script>
@@ -103,6 +135,10 @@
   var hint = document.getElementById('hint');
   var galleryEl = document.getElementById('gallery');
   var clearBtn = document.getElementById('clearBtn');
+  var composeBtn = document.getElementById('composeBtn');
+  var composeBarEl = document.getElementById('composeBar');
+  var playbackModeBtn = document.getElementById('playbackModeBtn');
+  var playPieceBtn = document.getElementById('playPieceBtn');
 
   var BG = '#15151a';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -115,7 +151,11 @@
     stage.style.height = h + 'px';
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     paintBackground();
-    if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+    // 'mode' is declared further down but always assigned before resize()
+    // is actually invoked (first call is the last line of this script;
+    // later calls are from the window resize listener), so this is safe.
+    if (mode === 'compose') renderComposition();
+    else if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
   }
 
   function paintBackground() {
@@ -125,11 +165,11 @@
 
   // ---------- palettes (flat, limited, Matisse/Miro-ish) ----------
   var PALETTES = [
-    ['#e94f37', '#f9c80e', '#3d348b', '#f7f3e9'],
-    ['#c0392b', '#f1c40f', '#16a085', '#ecf0f1'],
-    ['#0d3b66', '#f4d35e', '#ee964b', '#f95738'],
-    ['#2a9d8f', '#e9c46a', '#f4a261', '#e76f51'],
-    ['#e63946', '#a8dadc', '#457b9d', '#f1faee']
+    ['#ff2d55', '#ffd60a', '#0a3ddb', '#f7f3e9'],
+    ['#00e05e', '#ff206e', '#ffd400', '#181432'],
+    ['#d7263d', '#f77f00', '#2e1065', '#f1e9d2'],
+    ['#39ff6a', '#3a0ca3', '#ff9f1c', '#fff4e0'],
+    ['#ff477e', '#ff9f1c', '#5a189a', '#faedcd']
   ];
 
   function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
@@ -360,6 +400,75 @@
     renderMask(ctx, mask, stage.width / DPR, stage.height / DPR);
   }
 
+  // ---------- composition mode ----------
+  // a "piece" is several already-drawn masks placed freely on a shared canvas.
+  // layout (where/how big each mask sits) and playback order are left as
+  // user choices rather than decided for them: drag to place, wheel to
+  // resize, and a toggle picks layered vs. sequenced playback.
+  var mode = 'draw'; // 'draw' | 'compose'
+  var composition = []; // { mask, x, y, w, h } in stage CSS px
+  var draggingInstance = null;
+  var dragOffset = { x: 0, y: 0 };
+  var playbackMode = 'layered'; // 'layered' | 'sequence'
+
+  function renderComposition() {
+    paintBackground();
+    composition.forEach(function (inst) {
+      ctx.save();
+      ctx.translate(inst.x, inst.y);
+      renderMask(ctx, inst.mask, inst.w, inst.h);
+      ctx.restore();
+    });
+  }
+
+  function hitTestComposition(pos) {
+    for (var i = composition.length - 1; i >= 0; i--) {
+      var inst = composition[i];
+      if (pos.x >= inst.x && pos.x <= inst.x + inst.w && pos.y >= inst.y && pos.y <= inst.y + inst.h) return i;
+    }
+    return -1;
+  }
+
+  function addInstanceToComposition(mask) {
+    var stageW = stage.width / DPR, stageH = stage.height / DPR;
+    var w = Math.min(220, stageW * 0.28, stageH * 0.4);
+    var x = rand(stageW * 0.08, Math.max(stageW * 0.08, stageW * 0.9 - w));
+    var y = rand(stageH * 0.08, Math.max(stageH * 0.08, stageH * 0.72 - w));
+    composition.push({ mask: mask, x: x, y: y, w: w, h: w });
+    renderComposition();
+    playMask(mask);
+  }
+
+  function playComposition() {
+    if (!composition.length) return;
+    if (playbackMode === 'layered') {
+      composition.forEach(function (inst) { playMask(inst.mask); });
+    } else {
+      var ordered = composition.slice().sort(function (a, b) { return a.x - b.x; });
+      var t = 0;
+      ordered.forEach(function (inst) {
+        setTimeout(function () { playMask(inst.mask); }, t * 1000);
+        t += Math.max(0.5, inst.mask.audio.duration * 0.7);
+      });
+    }
+  }
+
+  function setMode(next) {
+    mode = next;
+    var isCompose = mode === 'compose';
+    composeBtn.textContent = isCompose ? 'draw' : 'compose';
+    composeBtn.classList.toggle('active', isCompose);
+    composeBarEl.classList.toggle('show', isCompose);
+    hint.style.opacity = '0';
+    if (isCompose) {
+      renderComposition();
+    } else if (masks.length) {
+      drawMaskOnStage(masks[masks.length - 1]);
+    } else {
+      paintBackground();
+    }
+  }
+
   // ---------- audio profile ----------
   // curve -> pitch contour (height), curvature -> filter movement, speed -> vibrato/timbre
   function buildAudioProfile(smoothedPoints, curvatures, lenPx) {
@@ -506,8 +615,12 @@
     renderMask(tctx, mask, 62, 62);
 
     canvas.addEventListener('click', function () {
-      drawMaskOnStage(mask);
-      playMask(mask);
+      if (mode === 'compose') {
+        addInstanceToComposition(mask);
+      } else {
+        drawMaskOnStage(mask);
+        playMask(mask);
+      }
       canvas.classList.add('pulse');
       setTimeout(function () { canvas.classList.remove('pulse'); }, 700);
     });
@@ -531,6 +644,18 @@
     if (hasTone()) {
       try { if (Tone.context.state !== 'running') Tone.start(); } catch (err) { /* ignore, audio is best-effort */ }
     }
+    if (mode === 'compose') {
+      var pos = pointerPos(e);
+      var idx = hitTestComposition(pos);
+      if (idx >= 0) {
+        var inst = composition.splice(idx, 1)[0];
+        composition.push(inst); // bring to front
+        draggingInstance = inst;
+        dragOffset = { x: pos.x - inst.x, y: pos.y - inst.y };
+        renderComposition();
+      }
+      return;
+    }
     drawing = true;
     rawPoints = [pointerPos(e)];
     hint.style.opacity = '0';
@@ -543,6 +668,14 @@
   }
 
   function onMove(e) {
+    if (mode === 'compose') {
+      if (!draggingInstance) return;
+      var pos = pointerPos(e);
+      draggingInstance.x = pos.x - dragOffset.x;
+      draggingInstance.y = pos.y - dragOffset.y;
+      renderComposition();
+      return;
+    }
     if (!drawing) return;
     var p = pointerPos(e);
     var last = rawPoints[rawPoints.length - 1];
@@ -560,6 +693,10 @@
   }
 
   function onUp() {
+    if (mode === 'compose') {
+      draggingInstance = null;
+      return;
+    }
     if (!drawing) return;
     drawing = false;
     if (rawPoints.length < 5 || pathLength(rawPoints) < 40) {
@@ -582,9 +719,54 @@
   stage.addEventListener('touchmove', function (e) { e.preventDefault(); onMove(e); }, { passive: false });
   stage.addEventListener('touchend', function (e) { e.preventDefault(); onUp(e); }, { passive: false });
 
+  // compose-mode-only interactions: double-click to remove a placed mask,
+  // scroll wheel to resize it (kept off the shared handlers above since
+  // neither makes sense while freehand drawing).
+  stage.addEventListener('dblclick', function (e) {
+    if (mode !== 'compose') return;
+    var idx = hitTestComposition(pointerPos(e));
+    if (idx >= 0) {
+      composition.splice(idx, 1);
+      renderComposition();
+    }
+  });
+  stage.addEventListener('wheel', function (e) {
+    if (mode !== 'compose') return;
+    var pos = pointerPos(e);
+    var idx = hitTestComposition(pos);
+    if (idx < 0) return;
+    e.preventDefault();
+    var inst = composition[idx];
+    var factor = e.deltaY < 0 ? 1.08 : 0.92;
+    var stageW = stage.width / DPR, stageH = stage.height / DPR;
+    var newSize = Math.max(40, Math.min(Math.min(stageW, stageH) * 0.9, inst.w * factor));
+    var cx = inst.x + inst.w / 2, cy = inst.y + inst.h / 2;
+    inst.w = newSize;
+    inst.h = newSize;
+    inst.x = cx - newSize / 2;
+    inst.y = cy - newSize / 2;
+    renderComposition();
+  }, { passive: false });
+
+  composeBtn.addEventListener('click', function () {
+    setMode(mode === 'compose' ? 'draw' : 'compose');
+  });
+
+  playbackModeBtn.addEventListener('click', function () {
+    playbackMode = playbackMode === 'layered' ? 'sequence' : 'layered';
+    playbackModeBtn.textContent = playbackMode;
+  });
+
+  playPieceBtn.addEventListener('click', playComposition);
+
   clearBtn.addEventListener('click', function () {
-    paintBackground();
-    hint.style.opacity = masks.length ? '0' : '1';
+    if (mode === 'compose') {
+      composition = [];
+      renderComposition();
+    } else {
+      paintBackground();
+      hint.style.opacity = masks.length ? '0' : '1';
+    }
   });
 
   window.addEventListener('resize', resize);
