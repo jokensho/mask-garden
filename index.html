@@ -108,6 +108,18 @@
     border-color: rgba(240,235,220,0.8);
     box-shadow: 0 0 14px 2px rgba(240,235,220,0.35);
   }
+  .thumb.looping {
+    border-color: rgba(255,214,10,0.85);
+    animation: loopGlow 1.6s ease-in-out infinite;
+  }
+  @keyframes loopGlow {
+    0%, 100% { box-shadow: 0 0 6px 1px rgba(255,214,10,0.25); }
+    50% { box-shadow: 0 0 16px 4px rgba(255,214,10,0.55); }
+  }
+  #modeRow, #fileRow {
+    display: flex;
+    gap: 6px;
+  }
 </style>
 </head>
 <body>
@@ -115,12 +127,25 @@
 <canvas id="stage"></canvas>
 <div id="hint">draw a single curve &mdash; click and drag</div>
 <div id="controls">
-  <button id="composeBtn" class="ctrlBtn">compose</button>
+  <div id="modeRow">
+    <button id="modeDrawBtn" class="ctrlBtn active">draw</button>
+    <button id="modeCanvasBtn" class="ctrlBtn">canvas</button>
+    <button id="modeCreatureBtn" class="ctrlBtn">creature</button>
+  </div>
+  <button id="hwBtn" class="ctrlBtn">hundertwasser</button>
+  <button id="voiceBtn" class="ctrlBtn">voice: clean</button>
+  <button id="loopBtn" class="ctrlBtn">loop</button>
   <button id="clearBtn" class="ctrlBtn">clear</button>
   <div id="composeBar">
     <button id="playbackModeBtn" class="ctrlBtn">layered</button>
     <button id="playPieceBtn" class="ctrlBtn">play piece</button>
   </div>
+  <div id="fileRow">
+    <button id="snapshotBtn" class="ctrlBtn">save image</button>
+    <button id="exportBtn" class="ctrlBtn">export</button>
+    <button id="importBtn" class="ctrlBtn">import</button>
+  </div>
+  <input type="file" id="importFile" accept="application/json" style="display:none">
 </div>
 <div id="gallery"></div>
 
@@ -135,10 +160,19 @@
   var hint = document.getElementById('hint');
   var galleryEl = document.getElementById('gallery');
   var clearBtn = document.getElementById('clearBtn');
-  var composeBtn = document.getElementById('composeBtn');
+  var modeDrawBtn = document.getElementById('modeDrawBtn');
+  var modeCanvasBtn = document.getElementById('modeCanvasBtn');
+  var modeCreatureBtn = document.getElementById('modeCreatureBtn');
+  var hwBtn = document.getElementById('hwBtn');
+  var voiceBtn = document.getElementById('voiceBtn');
+  var loopBtn = document.getElementById('loopBtn');
   var composeBarEl = document.getElementById('composeBar');
   var playbackModeBtn = document.getElementById('playbackModeBtn');
   var playPieceBtn = document.getElementById('playPieceBtn');
+  var snapshotBtn = document.getElementById('snapshotBtn');
+  var exportBtn = document.getElementById('exportBtn');
+  var importBtn = document.getElementById('importBtn');
+  var importFile = document.getElementById('importFile');
 
   var BG = '#15151a';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -154,7 +188,7 @@
     // 'mode' is declared further down but always assigned before resize()
     // is actually invoked (first call is the last line of this script;
     // later calls are from the window resize listener), so this is safe.
-    if (mode === 'compose') renderComposition();
+    if (mode !== 'draw') renderComposition();
     else if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
   }
 
@@ -166,14 +200,37 @@
   // ---------- palettes (flat, limited, Matisse/Miro-ish) ----------
   var PALETTES = [
     ['#ff2d55', '#ffd60a', '#0a3ddb', '#f7f3e9'],
-    ['#00e05e', '#ff206e', '#ffd400', '#181432'],
+    ['#0b6e3a', '#ff206e', '#ffd400', '#181432'],
     ['#d7263d', '#f77f00', '#2e1065', '#f1e9d2'],
-    ['#39ff6a', '#3a0ca3', '#ff9f1c', '#fff4e0'],
+    ['#0f7a3d', '#3a0ca3', '#ff9f1c', '#fff4e0'],
     ['#ff477e', '#ff9f1c', '#5a189a', '#faedcd']
+  ];
+
+  // hundertwasser style: earthy/ochre/terracotta + gold + black, evoking
+  // the tiled facades and onion-dome bands of the Hundertwasserhaus rather
+  // than the primary-color Matisse/Miro palette above.
+  var HW_PALETTES = [
+    ['#c99a2e', '#8c1c13', '#1c1c1c', '#1f6f4a', '#f2e2b8'],
+    ['#d98324', '#0b3d2e', '#a4161a', '#e8d3a2', '#222222'],
+    ['#e0a458', '#6b0f1a', '#123524', '#f5deb3', '#3c2f2f'],
+    ['#b08968', '#7c2d12', '#264d3b', '#f1c40f', '#111111']
   ];
 
   function pick(arr) { return arr[(Math.random() * arr.length) | 0]; }
   function rand(a, b) { return a + Math.random() * (b - a); }
+
+  // ---------- sound voice presets ----------
+  // an orthogonal axis to hundertwasser style: changes the timbre of
+  // whatever's drawn next (oscillator waveforms, detune, filter range,
+  // vibrato depth, reverb/delay wet), independent of shape/palette.
+  var SOUND_VOICES = {
+    clean: { osc1: 'sine', osc2: 'triangle', detune: 6, filterBase: 400, q: 1.2, vibDepth: 0.05, reverbWet: 0.32, delayWet: 0.12 },
+    warm: { osc1: 'sine', osc2: 'sine', detune: 4, filterBase: 260, q: 0.9, vibDepth: 0.03, reverbWet: 0.4, delayWet: 0.08 },
+    glass: { osc1: 'triangle', osc2: 'square', detune: 9, filterBase: 900, q: 2.2, vibDepth: 0.06, reverbWet: 0.45, delayWet: 0.22 },
+    deep: { osc1: 'sine', osc2: 'sine', detune: 2, filterBase: 150, q: 0.7, vibDepth: 0.02, reverbWet: 0.5, delayWet: 0.05 }
+  };
+  var VOICE_ORDER = ['clean', 'warm', 'glass', 'deep'];
+  var soundVoice = 'clean';
 
   // ---------- geometry helpers ----------
   // resample raw drawn points into N evenly-spaced-by-arclength points,
@@ -252,7 +309,8 @@
     var smoothed = smoothPoints(resampled, 3);
     var len = pathLength(smoothed);
 
-    var palette = pick(PALETTES);
+    var style = hundertwasserMode ? 'hundertwasser' : 'flat';
+    var palette = pick(style === 'hundertwasser' ? HW_PALETTES : PALETTES);
     var seed = Math.random();
 
     // width profile: thick in the middle, tapering at ends, with gentle noise
@@ -288,7 +346,8 @@
         petals: petals,
         irregular: irregular,
         color: pick(palette),
-        rot: rand(0, Math.PI * 2)
+        rot: rand(0, Math.PI * 2),
+        posT: idx / N
       });
     }
 
@@ -303,7 +362,8 @@
         cx: eyeAnchor.x / stageW + rand(-0.05, 0.05) + e * rand(0.03, 0.07),
         cy: eyeAnchor.y / stageH + rand(-0.04, 0.04),
         r: rand(0.006, 0.014),
-        color: pick(palette.filter(function (c) { return c !== palette[0]; }).concat(palette[0]))
+        color: pick(palette.filter(function (c) { return c !== palette[0]; }).concat(palette[0])),
+        posT: maxCurveIdx / N
       });
     }
 
@@ -318,13 +378,23 @@
       blobs: blobs,
       eyes: eyes,
       outline: outlineChance,
+      style: style,
+      voice: soundVoice,
       audio: buildAudioProfile(smoothed, curvatures, len)
     };
   }
 
-  function ribbonOutline(pts, widths, w, h) {
+  // revealT (0..1) limits the ribbon to a growing prefix of the curve, with
+  // the last visible segment's width tapered toward zero for a soft growing
+  // tip rather than a hard-cut edge.
+  function ribbonOutline(pts, widths, w, h, revealT) {
+    var count = pts.length;
+    if (revealT !== undefined && revealT < 1) {
+      var exact = revealT * (count - 1);
+      count = Math.max(2, Math.ceil(exact) + 1);
+    }
     var left = [], right = [];
-    for (var i = 0; i < pts.length; i++) {
+    for (var i = 0; i < count; i++) {
       var idxPrev = Math.max(0, i - 1), idxNext = Math.min(pts.length - 1, i + 1);
       var a = { x: pts[idxPrev].x * w, y: pts[idxPrev].y * h };
       var c = { x: pts[idxNext].x * w, y: pts[idxNext].y * h };
@@ -333,6 +403,11 @@
       var nx = -dy / l, ny = dx / l;
       var px = pts[i].x * w, py = pts[i].y * h;
       var hw = (widths[i] * w) / 2;
+      if (revealT !== undefined && revealT < 1 && i === count - 1) {
+        var exact2 = revealT * (pts.length - 1);
+        var frac = 1 - (count - 1 - exact2);
+        hw *= Math.max(0.08, Math.min(1, frac));
+      }
       left.push({ x: px + nx * hw, y: py + ny * hw });
       right.push({ x: px - nx * hw, y: py - ny * hw });
     }
@@ -372,22 +447,54 @@
     ctx2.globalAlpha = 1;
   }
 
-  function renderMask(ctx2, mask, w, h) {
-    // secondary blobs first (they sit under the main ribbon slightly)
-    mask.blobs.forEach(function (b) { drawBlob(ctx2, b, w, h); });
+  // revealT (0..1, default 1) grows the mask in along its curve: the ribbon
+  // extends progressively and each blob/eye pops in once the growing tip
+  // reaches the curve position it was anchored to.
+  function renderMask(ctx2, mask, w, h, revealT) {
+    var t = revealT === undefined ? 1 : revealT;
 
-    var poly = ribbonOutline(mask.points, mask.widths, w, h);
-    drawSmoothPolygon(ctx2, poly);
-    ctx2.fillStyle = mask.primaryColor;
-    ctx2.fill();
-    if (mask.outline) {
-      ctx2.lineWidth = Math.max(1, w * 0.0025);
-      ctx2.strokeStyle = 'rgba(20,18,16,0.55)';
-      ctx2.stroke();
+    // secondary blobs first (they sit under the main ribbon slightly)
+    mask.blobs.forEach(function (b) { if (b.posT <= t) drawBlob(ctx2, b, w, h); });
+
+    var poly = ribbonOutline(mask.points, mask.widths, w, h, t);
+    if (poly.length >= 3) {
+      drawSmoothPolygon(ctx2, poly);
+      ctx2.fillStyle = mask.primaryColor;
+      ctx2.fill();
+      if (mask.outline) {
+        ctx2.lineWidth = Math.max(1, w * 0.0025);
+        ctx2.strokeStyle = 'rgba(20,18,16,0.55)';
+        ctx2.stroke();
+      }
+    }
+
+    // hundertwasser: inset "tree ring" / onion-dome bands nested inside
+    // the main ribbon, alternating palette colors — the spiral/concentric
+    // motif in place of a single flat fill.
+    if (mask.style === 'hundertwasser') {
+      var ringWidthsA = mask.widths.map(function (ww) { return ww * 0.6; });
+      var polyA = ribbonOutline(mask.points, ringWidthsA, w, h, t);
+      if (polyA.length >= 3) {
+        drawSmoothPolygon(ctx2, polyA);
+        ctx2.fillStyle = mask.palette[1] || mask.primaryColor;
+        ctx2.globalAlpha = 0.88;
+        ctx2.fill();
+        ctx2.globalAlpha = 1;
+      }
+      var ringWidthsB = mask.widths.map(function (ww) { return ww * 0.28; });
+      var polyB = ribbonOutline(mask.points, ringWidthsB, w, h, t);
+      if (polyB.length >= 3) {
+        drawSmoothPolygon(ctx2, polyB);
+        ctx2.fillStyle = mask.palette[3] || mask.primaryColor;
+        ctx2.globalAlpha = 0.92;
+        ctx2.fill();
+        ctx2.globalAlpha = 1;
+      }
     }
 
     // eyes on top
     mask.eyes.forEach(function (eye) {
+      if (eye.posT > t) return;
       ctx2.beginPath();
       ctx2.arc(eye.cx * w, eye.cy * h, eye.r * w, 0, Math.PI * 2);
       ctx2.fillStyle = eye.color;
@@ -400,12 +507,38 @@
     renderMask(ctx, mask, stage.width / DPR, stage.height / DPR);
   }
 
+  // animate a mask growing in along its curve, synced to its own audio
+  // duration so the visual reveal and the pitch/filter sweep move together.
+  var revealing = false;
+  function revealMask(mask, onDone) {
+    revealing = true;
+    var start = performance.now();
+    var dur = Math.max(200, mask.audio.duration * 1000);
+    function frame(now) {
+      var t = Math.min(1, (now - start) / dur);
+      paintBackground();
+      renderMask(ctx, mask, stage.width / DPR, stage.height / DPR, t);
+      if (t < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        revealing = false;
+        if (onDone) onDone();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
   // ---------- composition mode ----------
   // a "piece" is several already-drawn masks placed freely on a shared canvas.
   // layout (where/how big each mask sits) and playback order are left as
   // user choices rather than decided for them: drag to place, wheel to
   // resize, and a toggle picks layered vs. sequenced playback.
-  var mode = 'draw'; // 'draw' | 'compose'
+  var mode = 'draw'; // 'draw' | 'canvas' | 'creature'
+  // hundertwasser is a separate axis from mode: a visual/sonic "style"
+  // toggle that applies to whatever's drawn next, independent of draw vs.
+  // canvas vs. creature. Stored per-mask at creation so a mask keeps its
+  // look even if the toggle changes later.
+  var hundertwasserMode = false;
   var composition = []; // { mask, x, y, w, h } in stage CSS px
   var draggingInstance = null;
   var dragOffset = { x: 0, y: 0 };
@@ -421,6 +554,34 @@
     });
   }
 
+  // grows a newly-placed instance into the canvas/creature world the same
+  // way revealMask grows a single mask in draw mode: the instance is kept
+  // out of `composition` until its reveal finishes, so it animates on top
+  // of the (already fully-formed) rest of the world instead of popping in.
+  function revealInstance(inst, onDone) {
+    revealing = true;
+    var start = performance.now();
+    var dur = Math.max(200, inst.mask.audio.duration * 1000);
+    function frame(now) {
+      var t = Math.min(1, (now - start) / dur);
+      renderComposition();
+      ctx.save();
+      ctx.translate(inst.x, inst.y);
+      renderMask(ctx, inst.mask, inst.w, inst.h, t);
+      ctx.restore();
+      if (t < 1) {
+        requestAnimationFrame(frame);
+      } else {
+        revealing = false;
+        composition.push(inst);
+        renderComposition();
+        scheduleSave();
+        if (onDone) onDone();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
   function hitTestComposition(pos) {
     for (var i = composition.length - 1; i >= 0; i--) {
       var inst = composition[i];
@@ -429,14 +590,26 @@
     return -1;
   }
 
+  // heading (radians) + speed (px/s), not raw vx/vy: creatureTick steers
+  // heading with a gentle random walk each frame for organic curved
+  // wandering rather than rigid billiard-ball bounces.
+  function randomHeadingSpeed() {
+    return { heading: rand(0, Math.PI * 2), speed: rand(18, 42) };
+  }
+
   function addInstanceToComposition(mask) {
     var stageW = stage.width / DPR, stageH = stage.height / DPR;
     var w = Math.min(220, stageW * 0.28, stageH * 0.4);
     var x = rand(stageW * 0.08, Math.max(stageW * 0.08, stageW * 0.9 - w));
     var y = rand(stageH * 0.08, Math.max(stageH * 0.08, stageH * 0.72 - w));
-    composition.push({ mask: mask, x: x, y: y, w: w, h: w });
-    renderComposition();
+    var hs = mode === 'creature' ? randomHeadingSpeed() : { heading: rand(0, Math.PI * 2), speed: 0 };
+    var inst = {
+      mask: mask, x: x, y: y, w: w, h: w,
+      heading: hs.heading, speed: hs.speed,
+      lastBounce: 0, nextHum: performance.now() + rand(3000, 8000)
+    };
     playMask(mask);
+    revealInstance(inst);
   }
 
   function playComposition() {
@@ -453,20 +626,70 @@
     }
   }
 
+  // 'draw' = single freehand curve, one mask on stage at a time.
+  // 'canvas' = a persistent painting: masks accumulate and stay put.
+  // 'creature' = same persistent world, but instances drift on their own
+  // and softly sound off when they bounce off the edges.
+  var modeButtons = { draw: modeDrawBtn, canvas: modeCanvasBtn, creature: modeCreatureBtn };
+
   function setMode(next) {
     mode = next;
-    var isCompose = mode === 'compose';
-    composeBtn.textContent = isCompose ? 'draw' : 'compose';
-    composeBtn.classList.toggle('active', isCompose);
-    composeBarEl.classList.toggle('show', isCompose);
+    Object.keys(modeButtons).forEach(function (k) {
+      modeButtons[k].classList.toggle('active', k === mode);
+    });
+    var showBar = mode !== 'draw';
+    composeBarEl.classList.toggle('show', showBar);
     hint.style.opacity = '0';
-    if (isCompose) {
-      renderComposition();
-    } else if (masks.length) {
-      drawMaskOnStage(masks[masks.length - 1]);
-    } else {
-      paintBackground();
+    stopLoop();
+    if (mode === 'creature') {
+      // bring anything already sitting still (e.g. built up in canvas
+      // mode) to life rather than only animating newly-placed instances.
+      composition.forEach(function (inst) {
+        if (!inst.speed) {
+          var hs = randomHeadingSpeed();
+          inst.heading = hs.heading;
+          inst.speed = hs.speed;
+        }
+        if (!inst.nextHum) inst.nextHum = performance.now() + rand(3000, 8000);
+      });
     }
+    if (mode === 'draw') {
+      if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+      else paintBackground();
+    } else {
+      renderComposition();
+    }
+    scheduleSave();
+  }
+
+  // ---------- loop mode ----------
+  // while active, clicking a gallery thumbnail replays that mask's
+  // reveal+sound on an ongoing repeat instead of once; clicking it again
+  // (or another thumbnail) stops/switches it.
+  var loopMode = false;
+  var loopingInstance = null; // { mask, thumbEl }
+  var loopTimer = null;
+
+  function stopLoop() {
+    if (loopTimer) { clearTimeout(loopTimer); loopTimer = null; }
+    if (loopingInstance && loopingInstance.thumbEl) loopingInstance.thumbEl.classList.remove('looping');
+    loopingInstance = null;
+  }
+
+  function startLoop(mask, thumbEl) {
+    stopLoop();
+    loopingInstance = { mask: mask, thumbEl: thumbEl };
+    thumbEl.classList.add('looping');
+    function cycle() {
+      if (!loopingInstance || loopingInstance.mask !== mask) return;
+      playMask(mask);
+      revealMask(mask, function () {
+        if (loopingInstance && loopingInstance.mask === mask) {
+          loopTimer = setTimeout(cycle, 260);
+        }
+      });
+    }
+    cycle();
   }
 
   // ---------- audio profile ----------
@@ -553,15 +776,28 @@
       return;
     }
 
-    var osc = new Tone.Oscillator({ type: 'sine' });
-    var osc2 = new Tone.Oscillator({ type: 'triangle', detune: 6 });
-    var filter = new Tone.Filter({ frequency: 400, type: 'lowpass', Q: 1.2 });
-    var vibrato = new Tone.Vibrato({ frequency: 5, depth: 0.05 });
+    var isHW = mask.style === 'hundertwasser';
+    var voiceCfg = SOUND_VOICES[mask.voice] || SOUND_VOICES.clean;
+    if (reverb) reverb.wet.value = voiceCfg.reverbWet;
+    if (delay) delay.wet.value = voiceCfg.delayWet;
+    var osc = new Tone.Oscillator({ type: voiceCfg.osc1 });
+    var osc2 = new Tone.Oscillator({ type: voiceCfg.osc2, detune: isHW ? voiceCfg.detune + 16 : voiceCfg.detune });
+    var filter = new Tone.Filter({ frequency: voiceCfg.filterBase, type: 'lowpass', Q: voiceCfg.q });
+    var vibrato = new Tone.Vibrato({ frequency: 5, depth: voiceCfg.vibDepth });
+    // hundertwasser gets a second, slow vibrato stage in series — an
+    // organic, imperfect wobble instead of the cleaner two-oscillator tone
+    // used everywhere else ("the straight line is godless" — Hundertwasser).
+    var vibrato2 = isHW ? new Tone.Vibrato({ frequency: 0.45, depth: 0.2 }) : null;
     var gain = new Tone.Gain(0);
 
     osc.connect(vibrato);
     osc2.connect(vibrato);
-    vibrato.connect(filter);
+    if (vibrato2) {
+      vibrato.connect(vibrato2);
+      vibrato2.connect(filter);
+    } else {
+      vibrato.connect(filter);
+    }
     filter.connect(gain);
     gain.connect(delay);
 
@@ -578,11 +814,17 @@
       osc.frequency.linearRampToValueAtTime(fs.v, now + fs.t + 0.001);
       osc2.frequency.linearRampToValueAtTime(fs.v * 1.003, now + fs.t + 0.001);
     });
+    // filter/vibrato samples were computed against the 'clean' baseline
+    // (400Hz base, 0.05 depth) — rescale them relative to this voice's own
+    // baseline so each preset's character actually comes through in the
+    // swept range, not just the starting value.
+    var filterScale = voiceCfg.filterBase / 400;
+    var vibDepthScale = voiceCfg.vibDepth / 0.05;
     mask.audio.filterSamples.forEach(function (cs) {
-      filter.frequency.linearRampToValueAtTime(cs.v, now + cs.t + 0.001);
+      filter.frequency.linearRampToValueAtTime(cs.v * filterScale, now + cs.t + 0.001);
     });
     mask.audio.vibratoSamples.forEach(function (vs) {
-      vibrato.depth.linearRampToValueAtTime(vs.v, now + vs.t + 0.001);
+      vibrato.depth.linearRampToValueAtTime(vs.v * vibDepthScale, now + vs.t + 0.001);
     });
 
     gain.gain.setValueAtTime(0, now);
@@ -596,6 +838,7 @@
       osc2.stop();
       osc.dispose(); osc2.dispose();
       filter.dispose(); vibrato.dispose(); gain.dispose();
+      if (vibrato2) vibrato2.dispose();
     }, stopAt * 1000);
   }
 
@@ -615,11 +858,17 @@
     renderMask(tctx, mask, 62, 62);
 
     canvas.addEventListener('click', function () {
-      if (mode === 'compose') {
+      if (mode !== 'draw') {
         addInstanceToComposition(mask);
+      } else if (loopMode) {
+        if (loopingInstance && loopingInstance.mask === mask) {
+          stopLoop();
+        } else {
+          startLoop(mask, canvas);
+        }
       } else {
-        drawMaskOnStage(mask);
         playMask(mask);
+        revealMask(mask);
       }
       canvas.classList.add('pulse');
       setTimeout(function () { canvas.classList.remove('pulse'); }, 700);
@@ -627,6 +876,87 @@
 
     galleryEl.appendChild(canvas);
     mask.thumbEl = canvas;
+  }
+
+  // ---------- persistence (localStorage) + export/import ----------
+  // masks and composition instances are plain data (no functions), so
+  // they serialize directly — only `thumbEl` (a DOM node) has to be left
+  // out. Composition entries reference their mask by index into the
+  // masks list rather than duplicating the mask data a second time.
+  var SESSION_KEY = 'maskGardenSession';
+
+  function serializeMask(m) {
+    return {
+      points: m.points, widths: m.widths, palette: m.palette, primaryColor: m.primaryColor,
+      blobs: m.blobs, eyes: m.eyes, outline: m.outline, style: m.style, voice: m.voice, audio: m.audio
+    };
+  }
+
+  function serializeSession() {
+    var maskList = masks.map(serializeMask);
+    var compList = composition.map(function (inst) {
+      return {
+        maskIndex: masks.indexOf(inst.mask),
+        x: inst.x, y: inst.y, w: inst.w, h: inst.h,
+        heading: inst.heading, speed: inst.speed
+      };
+    });
+    return {
+      version: 1, savedAt: Date.now(), mode: mode,
+      hundertwasserMode: hundertwasserMode, soundVoice: soundVoice,
+      masks: maskList, composition: compList
+    };
+  }
+
+  var saveTimer = null;
+  function saveSession() {
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(serializeSession()));
+    } catch (err) {
+      console.warn('Mask Garden: could not save session', err);
+    }
+  }
+  function scheduleSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveSession, 600);
+  }
+
+  function loadSessionFromObject(data) {
+    masks = [];
+    composition = [];
+    galleryEl.innerHTML = '';
+    (data.masks || []).forEach(function (m) {
+      masks.push(m);
+      addToGallery(m);
+    });
+    (data.composition || []).forEach(function (c) {
+      var m = masks[c.maskIndex];
+      if (!m) return;
+      composition.push({
+        mask: m, x: c.x, y: c.y, w: c.w, h: c.h,
+        heading: typeof c.heading === 'number' ? c.heading : rand(0, Math.PI * 2),
+        speed: typeof c.speed === 'number' ? c.speed : 0,
+        lastBounce: 0, nextHum: performance.now() + rand(3000, 8000)
+      });
+    });
+    hundertwasserMode = !!data.hundertwasserMode;
+    hwBtn.classList.toggle('active', hundertwasserMode);
+    if (data.soundVoice && SOUND_VOICES[data.soundVoice]) {
+      soundVoice = data.soundVoice;
+      voiceBtn.textContent = 'voice: ' + soundVoice;
+    }
+    setMode(data.mode && modeButtons[data.mode] ? data.mode : 'draw');
+  }
+
+  function tryRestoreSession() {
+    try {
+      var raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      if (data && data.masks && data.masks.length) loadSessionFromObject(data);
+    } catch (err) {
+      console.warn('Mask Garden: could not restore session', err);
+    }
   }
 
   // ---------- drawing interaction ----------
@@ -640,11 +970,35 @@
     return { x: x, y: y, t: performance.now() };
   }
 
+  function drawPreviewSegment(last, p) {
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.strokeStyle = 'rgba(240,235,220,0.8)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+
+  // tight-ish bounding box around a raw stroke, padded so ribbon width and
+  // blob/eye accents don't get clipped. Used to place a directly-drawn
+  // stroke into the persistent canvas/creature world at its natural size
+  // and position, rather than a random gallery-style placement.
+  function strokeBoundingBox(points) {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    points.forEach(function (p) {
+      minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+    });
+    var pad = Math.max(50, (maxX - minX) * 0.25, (maxY - minY) * 0.25);
+    return { x: minX - pad, y: minY - pad, w: (maxX - minX) + pad * 2, h: (maxY - minY) + pad * 2 };
+  }
+
   function onDown(e) {
     if (hasTone()) {
       try { if (Tone.context.state !== 'running') Tone.start(); } catch (err) { /* ignore, audio is best-effort */ }
     }
-    if (mode === 'compose') {
+    if (mode !== 'draw') {
       var pos = pointerPos(e);
       var idx = hitTestComposition(pos);
       if (idx >= 0) {
@@ -653,9 +1007,18 @@
         draggingInstance = inst;
         dragOffset = { x: pos.x - inst.x, y: pos.y - inst.y };
         renderComposition();
+        return;
       }
+      // empty area: start a new freehand stroke drawn straight onto the
+      // persistent world — no background clear, so it paints on top of
+      // whatever's already there instead of replacing it.
+      stopLoop();
+      drawing = true;
+      rawPoints = [pos];
+      hint.style.opacity = '0';
       return;
     }
+    stopLoop();
     drawing = true;
     rawPoints = [pointerPos(e)];
     hint.style.opacity = '0';
@@ -668,12 +1031,21 @@
   }
 
   function onMove(e) {
-    if (mode === 'compose') {
-      if (!draggingInstance) return;
-      var pos = pointerPos(e);
-      draggingInstance.x = pos.x - dragOffset.x;
-      draggingInstance.y = pos.y - dragOffset.y;
-      renderComposition();
+    if (mode !== 'draw') {
+      if (draggingInstance) {
+        var pos = pointerPos(e);
+        draggingInstance.x = pos.x - dragOffset.x;
+        draggingInstance.y = pos.y - dragOffset.y;
+        renderComposition();
+        return;
+      }
+      if (!drawing) return;
+      var p2 = pointerPos(e);
+      var last2 = rawPoints[rawPoints.length - 1];
+      var dx2 = p2.x - last2.x, dy2 = p2.y - last2.y;
+      if (dx2 * dx2 + dy2 * dy2 < 4) return;
+      rawPoints.push(p2);
+      drawPreviewSegment(last2, p2);
       return;
     }
     if (!drawing) return;
@@ -682,19 +1054,35 @@
     var dx = p.x - last.x, dy = p.y - last.y;
     if (dx * dx + dy * dy < 4) return; // throttle tiny moves
     rawPoints.push(p);
-
-    ctx.beginPath();
-    ctx.moveTo(last.x, last.y);
-    ctx.lineTo(p.x, p.y);
-    ctx.strokeStyle = 'rgba(240,235,220,0.8)';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.stroke();
+    drawPreviewSegment(last, p);
   }
 
   function onUp() {
-    if (mode === 'compose') {
-      draggingInstance = null;
+    if (mode !== 'draw') {
+      if (draggingInstance) {
+        draggingInstance = null;
+        scheduleSave();
+        return;
+      }
+      if (!drawing) return;
+      drawing = false;
+      if (rawPoints.length < 5 || pathLength(rawPoints) < 40) {
+        renderComposition();
+        return;
+      }
+      var bbox = strokeBoundingBox(rawPoints);
+      var localPoints = rawPoints.map(function (p) { return { x: p.x - bbox.x, y: p.y - bbox.y, t: p.t }; });
+      var strokeMask = buildMask(localPoints, bbox.w, bbox.h);
+      var hs = mode === 'creature' ? randomHeadingSpeed() : { heading: rand(0, Math.PI * 2), speed: 0 };
+      var strokeInst = {
+        mask: strokeMask, x: bbox.x, y: bbox.y, w: bbox.w, h: bbox.h,
+        heading: hs.heading, speed: hs.speed,
+        lastBounce: 0, nextHum: performance.now() + rand(3000, 8000)
+      };
+      masks.push(strokeMask);
+      playMask(strokeMask);
+      revealInstance(strokeInst);
+      addToGallery(strokeMask);
       return;
     }
     if (!drawing) return;
@@ -707,9 +1095,10 @@
     }
     var mask = buildMask(rawPoints, stage.width / DPR, stage.height / DPR);
     masks.push(mask);
-    drawMaskOnStage(mask);
     playMask(mask);
+    revealMask(mask);
     addToGallery(mask);
+    scheduleSave();
   }
 
   stage.addEventListener('pointerdown', onDown);
@@ -719,19 +1108,20 @@
   stage.addEventListener('touchmove', function (e) { e.preventDefault(); onMove(e); }, { passive: false });
   stage.addEventListener('touchend', function (e) { e.preventDefault(); onUp(e); }, { passive: false });
 
-  // compose-mode-only interactions: double-click to remove a placed mask,
-  // scroll wheel to resize it (kept off the shared handlers above since
-  // neither makes sense while freehand drawing).
+  // canvas/creature-only interactions: double-click to remove a placed
+  // mask, scroll wheel to resize it (kept off the shared handlers above
+  // since neither makes sense while freehand drawing in 'draw' mode).
   stage.addEventListener('dblclick', function (e) {
-    if (mode !== 'compose') return;
+    if (mode === 'draw') return;
     var idx = hitTestComposition(pointerPos(e));
     if (idx >= 0) {
       composition.splice(idx, 1);
       renderComposition();
+      scheduleSave();
     }
   });
   stage.addEventListener('wheel', function (e) {
-    if (mode !== 'compose') return;
+    if (mode === 'draw') return;
     var pos = pointerPos(e);
     var idx = hitTestComposition(pos);
     if (idx < 0) return;
@@ -739,17 +1129,40 @@
     var inst = composition[idx];
     var factor = e.deltaY < 0 ? 1.08 : 0.92;
     var stageW = stage.width / DPR, stageH = stage.height / DPR;
-    var newSize = Math.max(40, Math.min(Math.min(stageW, stageH) * 0.9, inst.w * factor));
+    var maxDim = Math.min(stageW, stageH) * 1.1;
+    var newW = Math.max(40, Math.min(maxDim, inst.w * factor));
+    var newH = Math.max(40, Math.min(maxDim, inst.h * factor));
     var cx = inst.x + inst.w / 2, cy = inst.y + inst.h / 2;
-    inst.w = newSize;
-    inst.h = newSize;
-    inst.x = cx - newSize / 2;
-    inst.y = cy - newSize / 2;
+    inst.w = newW;
+    inst.h = newH;
+    inst.x = cx - newW / 2;
+    inst.y = cy - newH / 2;
     renderComposition();
+    scheduleSave();
   }, { passive: false });
 
-  composeBtn.addEventListener('click', function () {
-    setMode(mode === 'compose' ? 'draw' : 'compose');
+  modeDrawBtn.addEventListener('click', function () { setMode('draw'); });
+  modeCanvasBtn.addEventListener('click', function () { setMode('canvas'); });
+  modeCreatureBtn.addEventListener('click', function () { setMode('creature'); });
+
+  hwBtn.addEventListener('click', function () {
+    hundertwasserMode = !hundertwasserMode;
+    hwBtn.classList.toggle('active', hundertwasserMode);
+    scheduleSave();
+  });
+
+  voiceBtn.addEventListener('click', function () {
+    var idx = VOICE_ORDER.indexOf(soundVoice);
+    soundVoice = VOICE_ORDER[(idx + 1) % VOICE_ORDER.length];
+    voiceBtn.textContent = 'voice: ' + soundVoice;
+    scheduleSave();
+  });
+
+  loopBtn.addEventListener('click', function () {
+    loopMode = !loopMode;
+    loopBtn.classList.toggle('active', loopMode);
+    loopBtn.textContent = loopMode ? 'looping' : 'loop';
+    if (!loopMode) stopLoop();
   });
 
   playbackModeBtn.addEventListener('click', function () {
@@ -759,16 +1172,174 @@
 
   playPieceBtn.addEventListener('click', playComposition);
 
+  function triggerDownload(url, filename) {
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  snapshotBtn.addEventListener('click', function () {
+    try {
+      triggerDownload(stage.toDataURL('image/png'), 'mask-garden-' + Date.now() + '.png');
+    } catch (err) {
+      console.warn('Mask Garden: could not export image', err);
+    }
+  });
+
+  exportBtn.addEventListener('click', function () {
+    try {
+      var blob = new Blob([JSON.stringify(serializeSession())], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      triggerDownload(url, 'mask-garden-' + Date.now() + '.json');
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.warn('Mask Garden: could not export session', err);
+    }
+  });
+
+  importBtn.addEventListener('click', function () { importFile.click(); });
+  importFile.addEventListener('change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var data = JSON.parse(reader.result);
+        loadSessionFromObject(data);
+        scheduleSave();
+      } catch (err) {
+        console.warn('Mask Garden: invalid session file', err);
+      }
+    };
+    reader.readAsText(file);
+    importFile.value = '';
+  });
+
   clearBtn.addEventListener('click', function () {
-    if (mode === 'compose') {
+    if (mode !== 'draw') {
       composition = [];
       renderComposition();
+      scheduleSave();
     } else {
       paintBackground();
       hint.style.opacity = masks.length ? '0' : '1';
     }
   });
 
+  // ---------- idle ambient drift ----------
+  // when nothing's been touched for a while, let the last mask on stage
+  // breathe gently rather than sit completely static. Stops the instant
+  // there's any pointer/wheel/key interaction, or if something else is
+  // already animating (a reveal or a loop).
+  var IDLE_THRESHOLD_MS = 2000; // TODO: expose as a user-adjustable setting eventually
+  var lastInteraction = performance.now();
+  function noteInteraction() { lastInteraction = performance.now(); }
+  document.addEventListener('pointerdown', noteInteraction, true);
+  document.addEventListener('wheel', noteInteraction, true);
+  document.addEventListener('keydown', noteInteraction, true);
+
+  function idleTick(now) {
+    requestAnimationFrame(idleTick);
+    if (drawing || revealing || draggingInstance) return;
+    if (now - lastInteraction < IDLE_THRESHOLD_MS) return;
+
+    if (mode === 'draw') {
+      if (loopingInstance || !masks.length) return;
+      var phase = Math.sin(now * 0.0011);
+      var breathe = 1 + 0.018 * phase;
+      var mask = masks[masks.length - 1];
+      var stageW = stage.width / DPR, stageH = stage.height / DPR;
+      paintBackground();
+      ctx.save();
+      ctx.shadowColor = mask.primaryColor;
+      ctx.shadowBlur = 14 + 16 * ((phase + 1) / 2);
+      ctx.translate(stageW / 2, stageH / 2);
+      ctx.scale(breathe, breathe);
+      ctx.translate(-stageW / 2, -stageH / 2);
+      renderMask(ctx, mask, stageW, stageH);
+      ctx.restore();
+    } else if (mode === 'canvas') {
+      // the whole painting breathes gently rather than a single mask —
+      // each instance desynced by its index so they don't pulse in unison.
+      if (!composition.length) return;
+      paintBackground();
+      composition.forEach(function (inst, i) {
+        var phase2 = Math.sin(now * 0.0011 + i * 1.7);
+        var breathe2 = 1 + 0.016 * phase2;
+        var cx = inst.x + inst.w / 2, cy = inst.y + inst.h / 2;
+        ctx.save();
+        ctx.shadowColor = inst.mask.primaryColor;
+        ctx.shadowBlur = 10 + 12 * ((phase2 + 1) / 2);
+        ctx.translate(cx, cy);
+        ctx.scale(breathe2, breathe2);
+        ctx.translate(-cx, -cy);
+        ctx.translate(inst.x, inst.y);
+        renderMask(ctx, inst.mask, inst.w, inst.h);
+        ctx.restore();
+      });
+    }
+    // creature mode needs no idle behavior of its own — it's already
+    // continuously animating via creatureTick.
+  }
+  requestAnimationFrame(idleTick);
+
+  // ---------- creature mode: autonomous movement ----------
+  // instances drift on a slowly-steering heading (a gentle random walk,
+  // not a straight line) so paths curve organically instead of bouncing
+  // like billiard balls; each edge bounce softly replays that creature's
+  // own tone (cooldown so it doesn't spam), and each also hums quietly on
+  // its own occasional timer independent of bouncing — movement and sound
+  // both stay a little unpredictable. The frame is redrawn with a low-alpha
+  // fill instead of a hard clear, so motion leaves a fading trail rather
+  // than vanishing between frames. Dragging an instance pauses its physics
+  // while held; it resumes wandering on release.
+  var lastCreatureFrame = null;
+  function renderCreatureFrame() {
+    var stageW = stage.width / DPR, stageH = stage.height / DPR;
+    ctx.fillStyle = 'rgba(21, 21, 26, 0.14)';
+    ctx.fillRect(0, 0, stageW, stageH);
+    composition.forEach(function (inst) {
+      ctx.save();
+      ctx.translate(inst.x, inst.y);
+      renderMask(ctx, inst.mask, inst.w, inst.h);
+      ctx.restore();
+    });
+  }
+  function creatureTick(now) {
+    requestAnimationFrame(creatureTick);
+    if (mode !== 'creature' || revealing) { lastCreatureFrame = null; return; }
+    if (lastCreatureFrame === null) { lastCreatureFrame = now; return; }
+    var dt = Math.min(0.05, (now - lastCreatureFrame) / 1000);
+    lastCreatureFrame = now;
+    var stageW = stage.width / DPR, stageH = stage.height / DPR;
+    composition.forEach(function (inst) {
+      if (inst === draggingInstance || !inst.speed) return;
+      inst.heading += (Math.random() - 0.5) * 1.2 * dt;
+      var vx = Math.cos(inst.heading) * inst.speed;
+      var vy = Math.sin(inst.heading) * inst.speed;
+      inst.x += vx * dt;
+      inst.y += vy * dt;
+      var bounced = false;
+      if (inst.x <= 0) { inst.x = 0; inst.heading = Math.PI - inst.heading; bounced = true; }
+      if (inst.x + inst.w >= stageW) { inst.x = stageW - inst.w; inst.heading = Math.PI - inst.heading; bounced = true; }
+      if (inst.y <= 0) { inst.y = 0; inst.heading = -inst.heading; bounced = true; }
+      if (inst.y + inst.h >= stageH) { inst.y = stageH - inst.h; inst.heading = -inst.heading; bounced = true; }
+      if (bounced && now - inst.lastBounce > 900) {
+        inst.lastBounce = now;
+        playMask(inst.mask);
+      } else if (inst.nextHum && now > inst.nextHum) {
+        inst.nextHum = now + rand(5000, 11000);
+        playMask(inst.mask);
+      }
+    });
+    renderCreatureFrame();
+  }
+  requestAnimationFrame(creatureTick);
+
+  tryRestoreSession();
   window.addEventListener('resize', resize);
   resize();
 })();
