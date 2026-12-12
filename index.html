@@ -1229,6 +1229,42 @@
     }
   });
 
+  // ---------- host API ----------
+  // A page that embeds the garden can add masks by message:
+  //   { type: 'maskGarden.add', mode: 'creature', masks: [{ points: [[x, y], ...] (0..1 units),
+  //     palette: ['#rrggbb', ...], voice: 'clean' | 'warm' | 'glass' | 'deep' }] }
+  //   { type: 'maskGarden.clear' } empties the garden.
+  // Higher on screen means higher pitch, so a host can encode pitch in the curve's height.
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || typeof d.type !== 'string') return;
+    if (d.type === 'maskGarden.clear') {
+      masks = [];
+      composition = [];
+      galleryEl.innerHTML = '';
+      renderComposition();
+      scheduleSave();
+      return;
+    }
+    if (d.type !== 'maskGarden.add' || !Array.isArray(d.masks)) return;
+    if (d.mode && modeButtons[d.mode] && mode !== d.mode) setMode(d.mode);
+    var w = stage.width / DPR, h = stage.height / DPR;
+    d.masks.forEach(function (spec) {
+      var pts = (spec.points || []).map(function (p, i) { return { x: p[0] * w, y: p[1] * h, t: i * 16 }; });
+      if (pts.length < 4) return;
+      var m = buildMask(pts, w, h);
+      if (Array.isArray(spec.palette) && spec.palette.length) {
+        m.palette = spec.palette;
+        m.primaryColor = spec.palette[0];
+      }
+      if (spec.voice && SOUND_VOICES[spec.voice]) m.voice = spec.voice;
+      masks.push(m);
+      addToGallery(m);
+      if (mode !== 'draw') addInstanceToComposition(m);
+    });
+    scheduleSave();
+  });
+
   // ---------- idle ambient drift ----------
   // when nothing's been touched for a while, let the last mask on stage
   // breathe gently rather than sit completely static. Stops the instant
