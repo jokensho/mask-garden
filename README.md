@@ -2,7 +2,7 @@
 
 A small interactive art toy. Draw a single freehand curve and it simultaneously seeds a flat-colored biomorphic shape (Matisse cutout / Miro biomorph territory) and a short generative tone (Tone.js). Each curve becomes a "mask" — a shape-and-sound pair — added to an in-session gallery you can click back through.
 
-No build step, no dependencies beyond Tone.js loaded from CDN. Open `index.html` in a browser.
+No build step. Tone.js 14.8.49 is included in `vendor/`, so sound works offline. Open `index.html` in a browser.
 
 ## Status
 
@@ -50,7 +50,7 @@ These are scheduled as `linearRampToValueAtTime` automation on a two-oscillator 
 
 **Gallery.** Each finalized mask renders a small thumbnail (same draw function, scaled) into a bottom strip. Clicking a thumbnail redraws that mask large on the main stage and replays its stored audio profile exactly.
 
-**Resilience.** Drawing and shape generation never depend on Tone.js loading successfully — audio calls are guarded and fail silently (with a console warning) if the CDN script doesn't load, so the toy stays usable even audio-less.
+**Resilience.** Drawing and shape generation never depend on Tone.js loading successfully — audio calls are guarded and fail silently (with a console warning) if the Tone.js script doesn't load, so the toy stays usable even audio-less.
 
 **Animated formation.** A mask no longer just appears — it grows in along its own curve (the ribbon extends progressively, tip tapering to nothing at the growing edge; each blob/eye pops in once the growing tip reaches the curve position it was anchored to). The reveal is timed to exactly match the mask's own audio duration, so the shape finishes growing right as the sound resolves — visual and audio read as one continuous gesture instead of two things that happen to start together. This runs both when a mask is first drawn and whenever it's replayed from the gallery.
 
@@ -103,7 +103,8 @@ Canvas and creature share the same underlying data (the same placed instances), 
 
 ## Files
 
-- `index.html` — the entire app (HTML/CSS/JS + Tone.js from CDN).
+- `index.html` — the entire app (HTML/CSS/JS).
+- `vendor/Tone.js`, `vendor/Tone-LICENSE.txt` — Tone.js 14.8.49 (MIT), served from the repository. The page falls back to cdnjs only if this file fails to load.
 
 ## Run it
 
