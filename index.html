@@ -24,18 +24,37 @@
     touch-action: none;
     cursor: crosshair;
   }
+  [hidden] { display: none !important; }
+  /* Solid cream on the dark ground: about 6:1, above the 4.5:1 minimum. It
+     sits low on the screen so the first-visit demo curve is never covered. */
   #hint {
     position: fixed;
-    top: 50%;
+    bottom: 120px;
     left: 50%;
-    transform: translate(-50%, -50%);
-    color: rgba(240, 235, 220, 0.28);
+    transform: translateX(-50%);
+    width: min(86vw, 420px);
+    color: #a8a396;
     font-size: 15px;
-    letter-spacing: 0.08em;
+    line-height: 1.5;
+    letter-spacing: 0.06em;
     pointer-events: none;
     text-align: center;
     transition: opacity 0.6s ease;
   }
+  #status {
+    position: fixed;
+    left: 50%;
+    bottom: 100px;
+    transform: translateX(-50%);
+    color: #e8e3d4;
+    background: rgba(21, 21, 26, 0.9);
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    padding: 6px 14px;
+    border-radius: 20px;
+    pointer-events: none;
+  }
+  #status:empty { display: none; }
   #controls {
     position: fixed;
     top: 18px;
@@ -46,10 +65,12 @@
     gap: 8px;
     z-index: 5;
   }
+  /* A solid backing keeps the label readable (4.5:1 or better) even when a
+     drawn mask sits underneath the button. */
   .ctrlBtn {
-    background: transparent;
-    border: 1px solid rgba(240, 235, 220, 0.25);
-    color: rgba(240, 235, 220, 0.55);
+    background: rgba(21, 21, 26, 0.82);
+    border: 1px solid rgba(240, 235, 220, 0.5);
+    color: #cfcabb;
     font-family: Georgia, serif;
     font-size: 12px;
     letter-spacing: 0.12em;
@@ -59,8 +80,12 @@
     transition: all 0.25s ease;
   }
   .ctrlBtn:hover {
-    border-color: rgba(240, 235, 220, 0.6);
-    color: rgba(240, 235, 220, 0.9);
+    border-color: rgba(240, 235, 220, 0.85);
+    color: #f4f0e3;
+  }
+  .ctrlBtn:focus-visible, .thumb:focus-visible {
+    outline: 2px solid #ffd60a;
+    outline-offset: 3px;
   }
   .ctrlBtn.active {
     border-color: rgba(255, 214, 10, 0.75);
@@ -80,7 +105,9 @@
     max-height: 140px;
     opacity: 1;
   }
-  #gallery {
+  /* The bar itself ignores the pointer so the empty stretch beside the
+     thumbnails stays drawable; only the buttons and thumbnails take clicks. */
+  #galleryBar {
     position: fixed;
     left: 0;
     right: 0;
@@ -88,9 +115,29 @@
     display: flex;
     gap: 10px;
     padding: 14px 18px;
-    overflow-x: auto;
     align-items: center;
     background: linear-gradient(to top, rgba(10,10,13,0.85), rgba(10,10,13,0));
+    pointer-events: none;
+  }
+  #galleryBar > * { pointer-events: auto; }
+  #newBtn {
+    flex: 0 0 auto;
+    width: 62px;
+    height: 62px;
+    padding: 0;
+    border-radius: 10px;
+    border-style: dashed;
+    font-size: 28px;
+    line-height: 1;
+  }
+  #gallery {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 10px;
+    padding: 6px 4px;
+    overflow-x: auto;
+    align-items: center;
   }
   .thumb {
     flex: 0 0 auto;
@@ -121,39 +168,71 @@
     display: flex;
     gap: 6px;
   }
+  #fileRow {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: calc(100vw - 40px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+    .thumb:hover { transform: none; }
+  }
 </style>
 </head>
 <body>
 
-<canvas id="stage"></canvas>
-<div id="hint">draw a single curve &mdash; click and drag</div>
-<div id="controls">
-  <div id="modeRow">
+<canvas id="stage" role="img" aria-label="Drawing area. Press and drag with a mouse or finger to draw one curve."></canvas>
+<div id="hint">Draw one curve<br>click and drag, or touch and drag.<br>It grows into a mask with its own sound.</div>
+<div id="controls" role="group" aria-label="Controls">
+  <!-- feature-gated controls start hidden; applyFeatureFlags() in the script shows what FEATURES allows -->
+  <div id="modeRow" hidden>
     <button id="modeDrawBtn" class="ctrlBtn active">draw</button>
     <button id="modeCanvasBtn" class="ctrlBtn">canvas</button>
     <button id="modeCreatureBtn" class="ctrlBtn">creature</button>
   </div>
-  <button id="hwBtn" class="ctrlBtn">hundertwasser</button>
+  <button id="hwBtn" class="ctrlBtn" aria-pressed="false">hundertwasser</button>
   <button id="voiceBtn" class="ctrlBtn">voice: clean</button>
-  <button id="loopBtn" class="ctrlBtn">loop</button>
-  <button id="clearBtn" class="ctrlBtn">clear</button>
+  <button id="loopBtn" class="ctrlBtn" hidden>loop</button>
+  <button id="clearBtn" class="ctrlBtn" title="Remove the drawing on screen">clear</button>
   <div id="composeBar">
-    <button id="playbackModeBtn" class="ctrlBtn">layered</button>
-    <button id="playPieceBtn" class="ctrlBtn">play piece</button>
+    <button id="playbackModeBtn" class="ctrlBtn" hidden>layered</button>
+    <button id="playPieceBtn" class="ctrlBtn" hidden>play piece</button>
   </div>
   <div id="fileRow">
     <button id="snapshotBtn" class="ctrlBtn">save image</button>
+    <button id="shareBtn" class="ctrlBtn" title="Copy a link that reopens this drawing">copy link</button>
     <button id="exportBtn" class="ctrlBtn">export</button>
     <button id="importBtn" class="ctrlBtn">import</button>
   </div>
   <input type="file" id="importFile" accept="application/json" style="display:none">
 </div>
-<div id="gallery"></div>
+<div id="galleryBar">
+  <button id="newBtn" class="ctrlBtn" aria-label="New blank drawing" title="New blank drawing">+</button>
+  <div id="gallery" role="group" aria-label="Saved drawings"></div>
+</div>
+<div id="status" role="status" aria-live="polite"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';document.head.appendChild(s);"></script>
+<!-- async: audio is best-effort, so a slow or blocked CDN must not hold up the first paint and the demo -->
+<script async src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js';document.head.appendChild(s);"></script>
 <script>
 (function () {
   "use strict";
+
+  // ---------- editions and flags ----------
+  // One file, two editions. Every unfinished feature stays in the code and is
+  // switched off here, so the portfolio edition is the same program with
+  // fewer doors open. Flip a flag to true to get the full version back.
+  // Hidden controls are removed from the tab order as well as from view.
+  var FEATURES = {
+    creatureMode: false,   // masks drift and sound off at the edges
+    canvasMode: false,     // persistent painting; resize and delete are wheel and double-click only
+    loop: false,           // repeat a thumbnail's reveal and sound
+    playbackModes: false,  // layered or sequence toggle for a piece
+    playPiece: false,      // play every placed mask at once or in order
+    firstVisitDemo: true,  // animated sample curve for a first-time visitor
+    newDrawingButton: true,
+    share: true            // copy-link (curve in the URL hash)
+  };
 
   // ---------- setup ----------
   var stage = document.getElementById('stage');
@@ -174,9 +253,38 @@
   var exportBtn = document.getElementById('exportBtn');
   var importBtn = document.getElementById('importBtn');
   var importFile = document.getElementById('importFile');
+  var newBtn = document.getElementById('newBtn');
+  var shareBtn = document.getElementById('shareBtn');
+  var modeRowEl = document.getElementById('modeRow');
+  var statusEl = document.getElementById('status');
 
   var BG = '#15151a';
   var DPR = Math.min(window.devicePixelRatio || 1, 2);
+  var SAVE_DELAY_MS = 600;
+  var STATUS_MS = 4000;
+  var THUMB_SIZE = 62;
+
+  function applyFeatureFlags() {
+    modeCanvasBtn.hidden = !FEATURES.canvasMode;
+    modeCreatureBtn.hidden = !FEATURES.creatureMode;
+    // a lone "draw" button would be a mode switch with nothing to switch to
+    modeRowEl.hidden = !(FEATURES.canvasMode || FEATURES.creatureMode);
+    loopBtn.hidden = !FEATURES.loop;
+    playbackModeBtn.hidden = !FEATURES.playbackModes;
+    playPieceBtn.hidden = !FEATURES.playPiece;
+    newBtn.hidden = !FEATURES.newDrawingButton;
+    shareBtn.hidden = !FEATURES.share;
+  }
+  applyFeatureFlags();
+
+  function prefersReducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function showStatus(text) {
+    statusEl.textContent = text;
+    setTimeout(function () { if (statusEl.textContent === text) statusEl.textContent = ''; }, STATUS_MS);
+  }
 
   function resize() {
     var w = window.innerWidth, h = window.innerHeight;
@@ -190,7 +298,8 @@
     // is actually invoked (first call is the last line of this script;
     // later calls are from the window resize listener), so this is safe.
     if (mode !== 'draw') renderComposition();
-    else if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+    else if (demo) drawDemoStill();
+    else if (shownMask) drawMaskOnStage(shownMask);
   }
 
   function paintBackground() {
@@ -511,11 +620,28 @@
   // animate a mask growing in along its curve, synced to its own audio
   // duration so the visual reveal and the pitch/filter sweep move together.
   var revealing = false;
+  // Each reveal gets a serial number; bumping it makes any reveal already in
+  // flight stop on its next frame. Without this, a reveal that was running
+  // when the visitor cleared or started drawing kept repainting its mask.
+  var revealSerial = 0;
+  function cancelReveal() {
+    revealSerial++;
+    revealing = false;
+  }
+
   function revealMask(mask, onDone) {
+    var serial = ++revealSerial;
+    if (prefersReducedMotion()) {
+      revealing = false;
+      drawMaskOnStage(mask);
+      if (onDone) onDone();
+      return;
+    }
     revealing = true;
     var start = performance.now();
     var dur = Math.max(200, mask.audio.duration * 1000);
     function frame(now) {
+      if (serial !== revealSerial) return;
       var t = Math.min(1, (now - start) / dur);
       paintBackground();
       renderMask(ctx, mask, stage.width / DPR, stage.height / DPR, t);
@@ -631,16 +757,20 @@
   // 'canvas' = a persistent painting: masks accumulate and stay put.
   // 'creature' = same persistent world, but instances drift on their own
   // and softly sound off when they bounce off the edges.
-  var modeButtons = { draw: modeDrawBtn, canvas: modeCanvasBtn, creature: modeCreatureBtn };
+  // Only modes whose flag is on are registered, so a saved session or a host
+  // message naming a switched-off mode falls back to draw.
+  var modeButtons = { draw: modeDrawBtn };
+  if (FEATURES.canvasMode) modeButtons.canvas = modeCanvasBtn;
+  if (FEATURES.creatureMode) modeButtons.creature = modeCreatureBtn;
 
   function setMode(next) {
-    mode = next;
+    mode = modeButtons[next] ? next : 'draw';
     Object.keys(modeButtons).forEach(function (k) {
       modeButtons[k].classList.toggle('active', k === mode);
     });
     var showBar = mode !== 'draw';
     composeBarEl.classList.toggle('show', showBar);
-    hint.style.opacity = '0';
+    updateHint();
     stopLoop();
     if (mode === 'creature') {
       // bring anything already sitting still (e.g. built up in canvas
@@ -655,7 +785,7 @@
       });
     }
     if (mode === 'draw') {
-      if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+      if (shownMask) drawMaskOnStage(shownMask);
       else paintBackground();
     } else {
       renderComposition();
@@ -845,38 +975,71 @@
 
   // ---------- gallery ----------
   var masks = [];
+  // The drawing currently on the stage in draw mode, or null for a blank
+  // screen. This is separate from `masks` (the saved list) on purpose: the
+  // idle drift, the faint ghost under a new stroke and the resize repaint all
+  // read it, so a blank screen stays blank only if they agree it is blank.
+  var shownMask = null;
 
   function addToGallery(mask) {
     var canvas = document.createElement('canvas');
     canvas.className = 'thumb';
-    var size = 62 * DPR;
+    var size = THUMB_SIZE * DPR;
     canvas.width = size;
     canvas.height = size;
     var tctx = canvas.getContext('2d');
     tctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     tctx.fillStyle = BG;
-    tctx.fillRect(0, 0, 62, 62);
-    renderMask(tctx, mask, 62, 62);
+    tctx.fillRect(0, 0, THUMB_SIZE, THUMB_SIZE);
+    renderMask(tctx, mask, THUMB_SIZE, THUMB_SIZE);
+
+    // a canvas is not focusable or announced by default, so make it a button
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'button');
+    canvas.setAttribute('aria-label', 'Replay drawing ' + (galleryEl.children.length + 1));
 
     canvas.addEventListener('click', function () {
+      cancelDemo();
       if (mode !== 'draw') {
         addInstanceToComposition(mask);
       } else if (loopMode) {
         if (loopingInstance && loopingInstance.mask === mask) {
           stopLoop();
         } else {
+          shownMask = mask;
           startLoop(mask, canvas);
         }
       } else {
+        shownMask = mask;
+        updateHint();
         playMask(mask);
         revealMask(mask);
+        scheduleSave();
       }
       canvas.classList.add('pulse');
       setTimeout(function () { canvas.classList.remove('pulse'); }, 700);
     });
+    canvas.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        canvas.click();
+      }
+    });
 
     galleryEl.appendChild(canvas);
     mask.thumbEl = canvas;
+  }
+
+  function relabelThumbs() {
+    Array.prototype.forEach.call(galleryEl.children, function (el, i) {
+      el.setAttribute('aria-label', 'Replay drawing ' + (i + 1));
+    });
+  }
+
+  // The hint belongs on a blank draw screen and nowhere else.
+  function updateHint() {
+    var blank = mode === 'draw' && !shownMask && !drawing;
+    hint.style.opacity = blank ? '1' : '0';
   }
 
   // ---------- persistence (localStorage) + export/import ----------
@@ -905,12 +1068,14 @@
     return {
       version: 1, savedAt: Date.now(), mode: mode,
       hundertwasserMode: hundertwasserMode, soundVoice: soundVoice,
+      shownIndex: masks.indexOf(shownMask), // -1 means a blank screen
       masks: maskList, composition: compList
     };
   }
 
   var saveTimer = null;
   function saveSession() {
+    saveTimer = null;
     try {
       localStorage.setItem(SESSION_KEY, JSON.stringify(serializeSession()));
     } catch (err) {
@@ -919,17 +1084,31 @@
   }
   function scheduleSave() {
     if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveSession, 600);
+    saveTimer = setTimeout(saveSession, SAVE_DELAY_MS);
+  }
+  // Destructive actions (clear) write at once and cancel any pending timer.
+  // A timer left over from a stroke finished moments earlier would otherwise
+  // fire after the clear and write the cleared drawing back.
+  function saveNow() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveSession();
   }
 
   function loadSessionFromObject(data) {
+    cancelReveal();
+    cancelDemo();
+    stopLoop();
     masks = [];
     composition = [];
+    shownMask = null;
     galleryEl.innerHTML = '';
     (data.masks || []).forEach(function (m) {
       masks.push(m);
       addToGallery(m);
     });
+    if (masks.length) {
+      shownMask = typeof data.shownIndex === 'number' ? (masks[data.shownIndex] || null) : masks[masks.length - 1];
+    }
     (data.composition || []).forEach(function (c) {
       var m = masks[c.maskIndex];
       if (!m) return;
@@ -941,7 +1120,7 @@
       });
     });
     hundertwasserMode = !!data.hundertwasserMode;
-    hwBtn.classList.toggle('active', hundertwasserMode);
+    setHundertwasser(hundertwasserMode);
     if (data.soundVoice && SOUND_VOICES[data.soundVoice]) {
       soundVoice = data.soundVoice;
       voiceBtn.textContent = 'voice: ' + soundVoice;
@@ -999,6 +1178,8 @@
     if (hasTone()) {
       try { if (Tone.context.state !== 'running') Tone.start(); } catch (err) { /* ignore, audio is best-effort */ }
     }
+    // the demo must never get in the way: the first touch ends it
+    cancelDemo();
     if (mode !== 'draw') {
       var pos = pointerPos(e);
       var idx = hitTestComposition(pos);
@@ -1016,17 +1197,18 @@
       stopLoop();
       drawing = true;
       rawPoints = [pos];
-      hint.style.opacity = '0';
+      updateHint();
       return;
     }
     stopLoop();
+    cancelReveal(); // a reveal still running would repaint over the new stroke
     drawing = true;
     rawPoints = [pointerPos(e)];
-    hint.style.opacity = '0';
+    updateHint();
     paintBackground();
-    if (masks.length) {
+    if (shownMask) {
       ctx.globalAlpha = 0.15;
-      renderMask(ctx, masks[masks.length - 1], stage.width / DPR, stage.height / DPR);
+      renderMask(ctx, shownMask, stage.width / DPR, stage.height / DPR);
       ctx.globalAlpha = 1;
     }
   }
@@ -1089,13 +1271,16 @@
     if (!drawing) return;
     drawing = false;
     if (rawPoints.length < 5 || pathLength(rawPoints) < 40) {
-      // too short / accidental click — redraw last mask if any, else blank
-      if (masks.length) drawMaskOnStage(masks[masks.length - 1]);
+      // too short / accidental click: put back what was on screen
+      if (shownMask) drawMaskOnStage(shownMask);
       else paintBackground();
+      updateHint();
       return;
     }
     var mask = buildMask(rawPoints, stage.width / DPR, stage.height / DPR);
     masks.push(mask);
+    shownMask = mask;
+    markDemoSeen();
     playMask(mask);
     revealMask(mask);
     addToGallery(mask);
@@ -1146,9 +1331,14 @@
   modeCanvasBtn.addEventListener('click', function () { setMode('canvas'); });
   modeCreatureBtn.addEventListener('click', function () { setMode('creature'); });
 
+  function setHundertwasser(on) {
+    hundertwasserMode = on;
+    hwBtn.classList.toggle('active', on);
+    hwBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
   hwBtn.addEventListener('click', function () {
-    hundertwasserMode = !hundertwasserMode;
-    hwBtn.classList.toggle('active', hundertwasserMode);
+    setHundertwasser(!hundertwasserMode);
     scheduleSave();
   });
 
@@ -1219,16 +1409,51 @@
     importFile.value = '';
   });
 
+  // ---------- clear and new ----------
+  // Clear removes the drawing on screen for good: from the stage, from the
+  // saved list and thumbnails, and from storage. The bug it replaces only
+  // repainted the background. The drawing stayed in `masks`, so the idle
+  // drift repainted it about two seconds later, a pending autosave timer
+  // could write it back, and a reload restored it.
+  function discardShownDrawing() {
+    cancelDemo();
+    cancelReveal();
+    stopLoop();
+    var gone = shownMask;
+    if (gone) {
+      masks.splice(masks.indexOf(gone), 1);
+      composition = composition.filter(function (inst) { return inst.mask !== gone; });
+      if (gone.thumbEl && gone.thumbEl.parentNode) gone.thumbEl.parentNode.removeChild(gone.thumbEl);
+      relabelThumbs();
+    }
+    shownMask = null;
+    paintBackground();
+    updateHint();
+    saveNow();
+  }
+
+  // New keeps every saved drawing and just opens a blank screen.
+  function startBlankDrawing() {
+    cancelDemo();
+    cancelReveal();
+    stopLoop();
+    if (mode !== 'draw') setMode('draw');
+    shownMask = null;
+    paintBackground();
+    updateHint();
+    saveNow();
+  }
+
   clearBtn.addEventListener('click', function () {
     if (mode !== 'draw') {
       composition = [];
       renderComposition();
       scheduleSave();
     } else {
-      paintBackground();
-      hint.style.opacity = masks.length ? '0' : '1';
+      discardShownDrawing();
     }
   });
+  newBtn.addEventListener('click', startBlankDrawing);
 
   // ---------- host API ----------
   // A page that embeds the garden can add masks by message:
@@ -1240,14 +1465,20 @@
     var d = e.data;
     if (!d || typeof d.type !== 'string') return;
     if (d.type === 'maskGarden.clear') {
+      cancelDemo();
+      cancelReveal();
+      stopLoop();
       masks = [];
       composition = [];
+      shownMask = null;
       galleryEl.innerHTML = '';
-      renderComposition();
-      scheduleSave();
+      paintBackground();
+      updateHint();
+      saveNow();
       return;
     }
     if (d.type !== 'maskGarden.add' || !Array.isArray(d.masks)) return;
+    cancelDemo();
     if (d.mode && modeButtons[d.mode] && mode !== d.mode) setMode(d.mode);
     var w = stage.width / DPR, h = stage.height / DPR;
     d.masks.forEach(function (spec) {
@@ -1261,9 +1492,232 @@
       if (spec.voice && SOUND_VOICES[spec.voice]) m.voice = spec.voice;
       masks.push(m);
       addToGallery(m);
-      if (mode !== 'draw') addInstanceToComposition(m);
+      if (mode !== 'draw') {
+        addInstanceToComposition(m);
+      } else {
+        shownMask = m;
+        drawMaskOnStage(m);
+        updateHint();
+      }
     });
     scheduleSave();
+  });
+
+  // ---------- first-visit demo ----------
+  // A fresh visitor sees an empty dark screen and no hint of what to do, so
+  // the very first visit plays one sample curve being drawn and growing into
+  // a mask, then fades away. It draws on the canvas only (nothing is saved or
+  // added to the gallery) and the first pointer-down ends it, so it can never
+  // stand between the visitor and drawing. The "seen" flag is set when the
+  // demo ends or the visitor draws, whichever comes first.
+  var DEMO_KEY = 'maskGardenDemoSeen';
+  var DEMO_POINT_COUNT = 90;
+  var DEMO_DRAW_MS = 2400;
+  var DEMO_HOLD_MS = 2200;
+  var DEMO_FADE_MS = 1200;
+  var DEMO_MS_PER_POINT = 25;
+  var demo = null; // { norm, mask, start, still } while the demo is on screen
+
+  function demoSeen() {
+    try { return localStorage.getItem(DEMO_KEY) === '1'; } catch (err) { return false; }
+  }
+  function markDemoSeen() {
+    try { localStorage.setItem(DEMO_KEY, '1'); } catch (err) { /* private mode: the demo may replay, which is harmless */ }
+  }
+
+  // a rising wave with a swell in the middle, in 0..1 stage units
+  function demoCurve() {
+    var pts = [];
+    for (var i = 0; i < DEMO_POINT_COUNT; i++) {
+      var u = i / (DEMO_POINT_COUNT - 1);
+      pts.push({
+        x: 0.14 + 0.72 * u,
+        y: 0.52 - 0.16 * Math.sin(u * Math.PI * 2.2) * (0.55 + 0.45 * u) - 0.1 * u,
+        t: i * DEMO_MS_PER_POINT
+      });
+    }
+    return pts;
+  }
+
+  function drawDemoStroke(count) {
+    var w = stage.width / DPR, h = stage.height / DPR;
+    var pts = demo.norm;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x * w, pts[0].y * h);
+    for (var i = 1; i < count; i++) ctx.lineTo(pts[i].x * w, pts[i].y * h);
+    ctx.strokeStyle = 'rgba(240,235,220,0.8)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    var tip = pts[count - 1];
+    ctx.beginPath();
+    ctx.arc(tip.x * w, tip.y * h, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(240,235,220,0.9)';
+    ctx.fill();
+  }
+
+  // Reduced motion: no animation, just the finished sample mask on screen
+  // until the visitor draws.
+  function drawDemoStill() {
+    if (!demo || !demo.still) return;
+    paintBackground();
+    renderMask(ctx, demo.mask, stage.width / DPR, stage.height / DPR);
+  }
+
+  function demoFrame(now) {
+    if (!demo || demo.still) return;
+    var w = stage.width / DPR, h = stage.height / DPR;
+    var el = now - demo.start;
+    paintBackground();
+    if (el < DEMO_DRAW_MS) {
+      drawDemoStroke(Math.max(2, Math.round((el / DEMO_DRAW_MS) * demo.norm.length)));
+    } else {
+      var growMs = Math.max(200, demo.mask.audio.duration * 1000);
+      renderMask(ctx, demo.mask, w, h, Math.min(1, (el - DEMO_DRAW_MS) / growMs));
+      var fadeAt = DEMO_DRAW_MS + growMs + DEMO_HOLD_MS;
+      if (el > fadeAt) {
+        var alpha = Math.min(1, (el - fadeAt) / DEMO_FADE_MS);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = BG;
+        ctx.fillRect(0, 0, w, h);
+        ctx.globalAlpha = 1;
+        if (alpha >= 1) { endDemo(); return; }
+      }
+    }
+    requestAnimationFrame(demoFrame);
+  }
+
+  function startDemo() {
+    var w = stage.width / DPR, h = stage.height / DPR;
+    var norm = demoCurve();
+    var px = norm.map(function (p) { return { x: p.x * w, y: p.y * h, t: p.t }; });
+    demo = { norm: norm, mask: buildMask(px, w, h), start: performance.now(), still: prefersReducedMotion() };
+    if (demo.still) drawDemoStill();
+    else requestAnimationFrame(demoFrame);
+  }
+
+  function endDemo() {
+    demo = null;
+    markDemoSeen();
+    paintBackground();
+    updateHint();
+  }
+  function cancelDemo() {
+    if (demo) endDemo();
+  }
+
+  function shouldPlayDemo() {
+    return FEATURES.firstVisitDemo && !masks.length && mode === 'draw' && !demoSeen();
+  }
+
+  // ---------- sharing: the curve in the URL hash ----------
+  // A static file has no server to keep a drawing on, so the whole mask
+  // (a couple of kilobytes of rounded numbers) is encoded into the hash,
+  // "#d=<base64url JSON>". Opening that link rebuilds the same ribbon, blobs
+  // and eyes. Audio is rebuilt from the curve, not stored. The hash comes
+  // from anyone, so every field is checked and capped before use; it only
+  // ever feeds canvas drawing, never markup. "save image" covers sharing as
+  // a picture.
+  var SHARE_PARAM = 'd=';
+  var SHARE_VERSION = 1;
+  var SHARE_MS_PER_POINT = 16;
+  var SHARE_MAX_POINTS = 120;
+  var SHARE_MAX_BLOBS = 8;
+  var SHARE_MAX_PETALS = 16;
+  var SHARE_MAX_EYES = 4;
+  var SHARE_MAX_CODE_LENGTH = 20000;
+  var SHARE_PRECISION = 10000;
+
+  function roundNumber(key, value) {
+    return typeof value === 'number' ? Math.round(value * SHARE_PRECISION) / SHARE_PRECISION : value;
+  }
+
+  function encodeShare(mask) {
+    var compact = {
+      v: SHARE_VERSION, points: mask.points, widths: mask.widths, palette: mask.palette,
+      primaryColor: mask.primaryColor, blobs: mask.blobs, eyes: mask.eyes, outline: mask.outline,
+      style: mask.style, voice: mask.voice
+    };
+    return btoa(JSON.stringify(compact, roundNumber)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function isNum(n) { return typeof n === 'number' && isFinite(n); }
+  function isColour(c) { return typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c); }
+  function clampInt(n, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(n))); }
+
+  function cleanBlob(b) {
+    if (!b || !isNum(b.cx) || !isNum(b.cy) || !isNum(b.r) || !isNum(b.rot) || !isNum(b.posT) || !isNum(b.petals) || !isColour(b.color)) return null;
+    var irregular = Array.isArray(b.irregular) ? b.irregular.filter(isNum).slice(0, SHARE_MAX_PETALS) : [];
+    if (!irregular.length) return null;
+    return { cx: b.cx, cy: b.cy, r: Math.max(0, Math.min(1, b.r)), petals: clampInt(b.petals, 3, SHARE_MAX_PETALS),
+      irregular: irregular, color: b.color, rot: b.rot, posT: b.posT };
+  }
+
+  function cleanEye(e) {
+    if (!e || !isNum(e.cx) || !isNum(e.cy) || !isNum(e.r) || !isNum(e.posT) || !isColour(e.color)) return null;
+    return { cx: e.cx, cy: e.cy, r: Math.max(0, Math.min(1, e.r)), color: e.color, posT: e.posT };
+  }
+
+  function cleanSharedMask(o) {
+    if (!o || o.v !== SHARE_VERSION) return null;
+    if (!Array.isArray(o.points) || o.points.length < 4 || o.points.length > SHARE_MAX_POINTS) return null;
+    if (!Array.isArray(o.widths) || o.widths.length !== o.points.length) return null;
+    if (!o.points.every(function (p) { return p && isNum(p.x) && isNum(p.y); }) || !o.widths.every(isNum)) return null;
+    if (!Array.isArray(o.palette) || !o.palette.length || o.palette.length > 8 || !o.palette.every(isColour)) return null;
+    if (!isColour(o.primaryColor)) return null;
+    var points = o.points.map(function (p) { return { x: p.x, y: p.y }; });
+    var w = stage.width / DPR, h = stage.height / DPR;
+    var px = points.map(function (p, i) { return { x: p.x * w, y: p.y * h, t: i * SHARE_MS_PER_POINT }; });
+    var curvatures = px.map(function (p, i) { return curvatureAt(px, i); });
+    return {
+      points: points, widths: o.widths, palette: o.palette, primaryColor: o.primaryColor,
+      blobs: (Array.isArray(o.blobs) ? o.blobs.slice(0, SHARE_MAX_BLOBS) : []).map(cleanBlob).filter(Boolean),
+      eyes: (Array.isArray(o.eyes) ? o.eyes.slice(0, SHARE_MAX_EYES) : []).map(cleanEye).filter(Boolean),
+      outline: !!o.outline,
+      style: o.style === 'hundertwasser' ? 'hundertwasser' : 'flat',
+      voice: SOUND_VOICES[o.voice] ? o.voice : 'clean',
+      audio: buildAudioProfile(px, curvatures, pathLength(px))
+    };
+  }
+
+  function decodeShare(code) {
+    var b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4) b64 += '=';
+    return cleanSharedMask(JSON.parse(atob(b64)));
+  }
+
+  // true when the page was opened from a share link and a drawing was loaded
+  function loadSharedDrawing() {
+    var match = new RegExp('[#&]' + SHARE_PARAM + '([A-Za-z0-9_-]+)').exec(location.hash);
+    if (!match || match[1].length > SHARE_MAX_CODE_LENGTH) return false;
+    try {
+      var mask = decodeShare(match[1]);
+      if (!mask) return false;
+      masks.push(mask);
+      addToGallery(mask);
+      shownMask = mask;
+      return true;
+    } catch (err) {
+      console.warn('Mask Garden: could not read the shared drawing', err);
+      return false;
+    }
+  }
+
+  function copyText(text) {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return Promise.resolve(false);
+    return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+  }
+
+  shareBtn.addEventListener('click', function () {
+    if (!shownMask) {
+      showStatus('Draw a curve first, then copy its link.');
+      return;
+    }
+    var url = location.href.split('#')[0] + '#' + SHARE_PARAM + encodeShare(shownMask);
+    try { history.replaceState(null, '', url); } catch (err) { /* some embeds forbid it; the copy below still works */ }
+    copyText(url).then(function (copied) {
+      showStatus(copied ? 'Link copied.' : 'The link is now in the address bar. Copy it from there.');
+    });
   });
 
   // ---------- idle ambient drift ----------
@@ -1280,14 +1734,15 @@
 
   function idleTick(now) {
     requestAnimationFrame(idleTick);
-    if (drawing || revealing || draggingInstance) return;
+    if (drawing || revealing || draggingInstance || demo) return;
+    if (prefersReducedMotion()) return; // the drift is decoration, so a still screen is fine
     if (now - lastInteraction < IDLE_THRESHOLD_MS) return;
 
     if (mode === 'draw') {
-      if (loopingInstance || !masks.length) return;
+      if (loopingInstance || !shownMask) return;
       var phase = Math.sin(now * 0.0011);
       var breathe = 1 + 0.018 * phase;
-      var mask = masks[masks.length - 1];
+      var mask = shownMask;
       var stageW = stage.width / DPR, stageH = stage.height / DPR;
       paintBackground();
       ctx.save();
@@ -1377,8 +1832,11 @@
   requestAnimationFrame(creatureTick);
 
   tryRestoreSession();
+  var openedFromShare = FEATURES.share && loadSharedDrawing();
   window.addEventListener('resize', resize);
   resize();
+  updateHint();
+  if (!openedFromShare && shouldPlayDemo()) startDemo();
 })();
 </script>
 </body>

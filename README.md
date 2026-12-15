@@ -8,6 +8,33 @@ No build step, no dependencies beyond Tone.js loaded from CDN. Open `index.html`
 
 Drawing, shape/sound generation, gallery, animated formation, loop mode, idle drift, three global modes (draw / canvas / creature), Hundertwasser style, sound voice presets, and persistence/export are all working. Still meant to feel like a toy you leave open and idly play with, not a finished instrument — canvas, loop, and creature mode in particular are known to need further design work (see Known limitations).
 
+## Editions and flags
+
+One file, two editions. The `FEATURES` object at the top of the script in `index.html` switches features on or off. Everything switched off stays in the code, so the full version is one edit away. The shipped defaults are the **portfolio edition**.
+
+| Flag | Portfolio default | What it controls |
+|---|---|---|
+| `creatureMode` | off | masks drift on their own and sound off at the edges |
+| `canvasMode` | off | persistent painting mode (see below) |
+| `loop` | off | repeat a thumbnail's reveal and sound |
+| `playbackModes` | off | layered or sequence toggle for a piece |
+| `playPiece` | off | play every placed mask at once or in order |
+| `firstVisitDemo` | on | animated sample curve on a visitor's very first visit |
+| `newDrawingButton` | on | the "+" button beside the saved drawings |
+| `share` | on | "copy link" button |
+
+To get the full version back, set the five "off" flags to `true`. A hidden control is removed from the tab order too. A saved session or a host message that names a switched-off mode falls back to draw mode.
+
+Canvas mode is off in the portfolio edition. It works, but its resize (mouse wheel) and delete (double-click) have no touch or keyboard path, it shows no hint, and it was not re-tested together with the demo, clear, new-drawing and share changes. Turn it on only after that design work.
+
+**First visit.** A fresh visitor sees one sample curve drawn, grow into a mask and fade out. It is drawn on the canvas only (nothing is saved), the first pointer-down ends it, and it never plays again once it has finished or the visitor has drawn (flag `maskGardenDemoSeen` in local storage). With `prefers-reduced-motion` it shows the finished sample mask without animation, and stays until the visitor draws.
+
+**Clear and new.** "clear" removes the drawing on screen for good (stage, thumbnail and stored session). "+" keeps every saved drawing and opens a blank screen.
+
+**Sharing.** "copy link" puts the whole mask into the URL hash (`#d=<base64url JSON>`, about 2.5 KB) and copies the address, so the link reopens the same drawing from any copy of the static file. Audio is rebuilt from the curve. The hash is untrusted input: every field is checked and capped, and it only ever feeds canvas drawing. "save image" is the picture version.
+
+**Tests.** `node tests/run-checks.mjs [page] [width] [height]` drives headless Chromium (`/snap/bin/chromium`, over a debugging pipe, in real time) through `tests/harness.html` and prints PASS or FAIL lines: the demo, clear-then-wait-ten-seconds (the regression check; it fails on the build before the fix), the plus button, sharing, layout at the given width, accessible names and contrast. Pass an older copy of `index.html` as the first argument to watch the clear checks fail. Virtual time is deliberately not used, because it stops `requestAnimationFrame` from keeping pace and the checks would pass without testing anything.
+
 ## How it works
 
 **Drawing.** Pointer/touch events record raw `{x, y, t}` samples while dragging. On release, the path is resampled to evenly-spaced arc-length points and smoothed (moving average) before anything is generated from it.
@@ -49,7 +76,8 @@ Canvas and creature share the same underlying data (the same placed instances), 
 
 ## Known limitations
 
-- Persistence/export is local-file/localStorage only — no cloud sync, no shareable link (would need a backend).
+- Persistence/export is local-file/localStorage only, with no cloud sync. Sharing is a link with the drawing encoded in it, not a hosted gallery.
+- Drawing itself is pointer and touch only; there is no keyboard way to draw a curve.
 - One curve style (freehand only — no click-to-place bezier control points yet).
 - One base sound-mapping approach; style and voice both modify it rather than replacing it with something structurally different.
 - No per-instance mixing in canvas/creature mode (volume, mute), and no way to save/name an individual piece separately from the whole session.
