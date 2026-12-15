@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Mask Garden checks</title>
+<style>
+  html, body { margin: 0; background: #222; color: #ddd; font: 12px monospace; }
+  iframe { position: fixed; inset: 0; width: 100vw; height: 100vh; border: 0; }
+  #out { position: fixed; left: 0; top: 0; z-index: 9; display: none; white-space: pre; }
+</style>
+</head>
+<body>
+<pre id="out"></pre>
+<script>
+// Self-driving checks for index.html. run-checks.sh loads this page in
+// headless Chromium with --virtual-time-budget, so the ten-second waits
+// below cost a second or two of real time. Results land in #out and are
+// printed by the runner from the dumped DOM.
+//   ?target=<url of the page under test>  default ../index.html
+//   &scenario=checks | demo-shot | drawn-shot
+var params = new URLSearchParams(location.search);
+var TARGET = params.get('target') || '../index.html';
+var SCENARIO = params.get('scenario') || 'checks';
+var BG = [21, 21, 26];
+var out = document.getElementById('out');
+var passed = 0, failed = 0;
+
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+async function waitFor(test, maxMs) {
+  for (var waited = 0; waited < maxMs; waited += 100) {
+    if (test()) return true;
+    await sleep(100);
+  }
+  return test();
+}
+function log(line) { out.textContent += line + '\n'; }
+function check(name, ok, detail) {
+  if (ok) passed++; else failed++;
+  log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' (' + detail + ')' : ''));
+}
+
+var frame = null;
+async function load(hash, keepStorage) {
+  if (frame) frame.remove();
+  if (!keepStorage) try { localStorage.clear(); } catch (e) { /* first run */ }
+  frame = document.createElement('iframe');
+  document.body.appendChild(frame);
+  await new Promise(function (res) { frame.onload = res; frame.src = TARGET + (hash || ''); });
+  if (!keepStorage) frame.contentWindow.localStorage.clear();
+  await sleep(150);
+  return frame.contentWindow;
+}
+async function reload(win, hash) { return load(hash, true); }
+
+function $(win, id) { return win.document.getElementById(id); }
+
+// pixels that differ from the page background, sampled every 4th pixel
+function ink(win) {
+  var c = $(win, 'stage');
+  var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  var n = 0;
+  for (var i = 0; i < d.length; i += 16) {
+    if (Math.abs(d[i] - BG[0]) > 8 || Math.abs(d[i + 1] - BG[1]) > 8 || Math.abs(d[i + 2] - BG[2]) > 8) n++;
+  }
+  return n;
+}
+
+function thumbs(win) { return $(win, 'gallery').children.length; }
+function stored(win) {
+  var raw = win.localStorage.getItem('maskGardenSession');
+  return raw ? JSON.parse(raw) : null;
+}
+
+async function drawCurve(win, steps) {
+  var w = win.innerWidth, h = win.innerHeight, stage = $(win, 'stage');
+  function ev(type, i) {
+    var x = w * 0.2 + (w * 0.6) * (i / steps);
+    var y = h * 0.45 + Math.sin(i / steps * 6.28) * h * 0.15;
+    return new win.PointerEvent(type, { clientX: x, clientY: y, bubbles: true, pointerId: 1 });
+  }
+  stage.dispatchEvent(ev('pointerdown', 0));
+  for (var i = 1; i <= steps; i++) { win.dispatchEvent(ev('pointermove', i)); await sleep(16); }
+  win.dispatchEvent(ev('pointerup', steps));
+}
+
+function lum(rgb) {
+  var c = rgb.map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function ratio(a, b) { var l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); }
+function parseRgb(s) { return (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number); }
+
+function inViewport(win, el) {
+  var r = el.getBoundingClientRect();
+  return r.width > 0 && r.left >= -0.5 && r.top >= -0.5 && r.right <= win.innerWidth + 0.5 && r.bottom <= win.innerHeight + 0.5;
+}
+function visible(el) { return !!el && el.offsetParent !== null; }
+
+async function runChecks() {
+  var win, n;
+
+  // ---- editions: unfinished features hidden ----
+  win = await load('');
+  ['modeCanvasBtn', 'modeCreatureBtn', 'loopBtn', 'playbackModeBtn', 'playPieceBtn'].forEach(function (id) {
+    var el = $(win, id);
+    check('flag off: ' + id + ' hidden', !el || !visible(el));
+  });
+
+  // ---- first-visit demo ----
+  // polled, not timed: the first page load in a cold browser profile is
+  // sometimes slow, and the checks are about the demo, not about load speed
+  var sawDemo = await waitFor(function () { return ink(win) > 30; }, 8000);
+  check('first visit: demo curve is being drawn', sawDemo, 'ink ' + ink(win));
+  check('first visit: hint is shown', win.getComputedStyle($(win, 'hint')).opacity === '1');
+  var demoEnded = await waitFor(function () { return win.localStorage.getItem('maskGardenDemoSeen') === '1'; }, 14000);
+  await sleep(200);
+  check('first visit: demo ends and screen is empty again', demoEnded && ink(win) === 0, 'ink ' + ink(win));
+  check('first visit: demo flag stored', demoEnded);
+  win = await reload(win);
+  await sleep(700);
+  check('second visit: demo does not replay', ink(win) === 0, 'ink ' + ink(win));
+
+  // ---- demo never blocks drawing ----
+  win = await load('');
+  await sleep(800);
+  await drawCurve(win, 30);
+  await sleep(4000);
+  check('drawing during the demo works', thumbs(win) === 1 && ink(win) > 100, 'thumbs ' + thumbs(win) + ', ink ' + ink(win));
+  win = await reload(win);
+  await sleep(700);
+  check('after drawing, demo flag is set and the drawing is restored', win.localStorage.getItem('maskGardenDemoSeen') === '1' && thumbs(win) === 1);
+
+  // ---- REGRESSION: clear must stay cleared (fails on the old build) ----
+  win = await load('');
+  await drawCurve(win, 30);
+  await sleep(4000);
+  check('clear setup: a drawing is on screen', ink(win) > 100, 'ink ' + ink(win));
+  $(win, 'clearBtn').click();
+  await sleep(300);
+  check('clear: screen is blank at once', ink(win) === 0, 'ink ' + ink(win));
+  await sleep(10000);
+  n = ink(win);
+  check('clear: still blank after 10 s (no idle repaint)', n === 0, 'ink ' + n);
+  var s = stored(win);
+  check('clear: nothing left in storage', !s || s.masks.length === 0, s ? 'masks ' + s.masks.length : 'no session');
+  check('clear: thumbnail removed', thumbs(win) === 0, 'thumbs ' + thumbs(win));
+  win = await reload(win);
+  await sleep(700);
+  check('clear: stays blank after a reload', ink(win) === 0 && thumbs(win) === 0, 'ink ' + ink(win));
+
+  // clear straight after drawing: a reveal and an autosave timer are both pending
+  win = await load('');
+  await drawCurve(win, 30);
+  await sleep(150);
+  $(win, 'clearBtn').click();
+  await sleep(10000);
+  s = stored(win);
+  check('clear right after drawing: blank after 10 s', ink(win) === 0, 'ink ' + ink(win));
+  check('clear right after drawing: pending autosave did not write it back', !s || s.masks.length === 0, s ? 'masks ' + s.masks.length : 'no session');
+
+  // ---- plus button ----
+  win = await load('');
+  await drawCurve(win, 30);
+  await sleep(4000);
+  var plus = $(win, 'newBtn');
+  check('plus: button is visible', visible(plus) && inViewport(win, plus));
+  plus.click();
+  await sleep(5000);
+  check('plus: opens a blank screen', ink(win) === 0, 'ink ' + ink(win));
+  check('plus: saved drawing is kept', thumbs(win) === 1 && stored(win).masks.length === 1);
+  check('plus: hint is back', win.getComputedStyle($(win, 'hint')).opacity === '1');
+  await drawCurve(win, 30);
+  await sleep(3500);
+  check('plus: a second drawing can be made', thumbs(win) === 2 && ink(win) > 100);
+  $(win, 'gallery').children[0].click();
+  await sleep(3500);
+  check('plus: a thumbnail brings its drawing back', ink(win) > 100);
+
+  // ---- sharing ----
+  $(win, 'shareBtn').click();
+  await sleep(300);
+  var hash = win.location.hash;
+  check('share: curve is in the URL hash', hash.indexOf('#d=') === 0, 'hash length ' + hash.length);
+  var other = await load(hash);
+  await sleep(500);
+  check('share: link reopens the drawing', thumbs(other) === 1 && ink(other) > 100, 'thumbs ' + thumbs(other) + ', ink ' + ink(other));
+  var junk = await load('#d=%%%not-base64');
+  await sleep(300);
+  check('share: junk hash is ignored', thumbs(junk) === 0);
+  var hostile = await load('#d=' + btoa(JSON.stringify({ v: 1, points: [{ x: 0, y: 0 }], widths: [1] })));
+  await sleep(300);
+  check('share: malformed drawing is ignored', thumbs(hostile) === 0);
+
+  // ---- layout at this width, accessibility ----
+  win = await load('');
+  await drawCurve(win, 30);
+  await sleep(3500);
+  var d = win.document;
+  check('layout: no horizontal overflow at ' + win.innerWidth + ' px', d.documentElement.scrollWidth <= win.innerWidth, 'scrollWidth ' + d.documentElement.scrollWidth);
+  var ctrls = Array.prototype.slice.call(d.querySelectorAll('button')).filter(visible);
+  var outside = ctrls.filter(function (b) { return !inViewport(win, b); }).map(function (b) { return b.id; });
+  check('layout: every visible button is inside the viewport', outside.length === 0, 'outside: ' + outside.join(','));
+  var named = ctrls.concat(Array.prototype.slice.call(d.querySelectorAll('.thumb'))).filter(function (el) {
+    return (el.getAttribute('aria-label') || el.textContent || '').trim() && el.tabIndex >= 0;
+  });
+  check('a11y: all ' + (ctrls.length + thumbs(win)) + ' controls and thumbnails have a name and are focusable', named.length === ctrls.length + thumbs(win), 'named ' + named.length);
+  $(win, 'newBtn').click();
+  await sleep(500);
+  var hint = $(win, 'hint').getBoundingClientRect();
+  var controls = $(win, 'controls').getBoundingClientRect();
+  var overlap = !(hint.right < controls.left || hint.left > controls.right || hint.bottom < controls.top || hint.top > controls.bottom);
+  check('layout: hint does not overlap the controls', !overlap);
+  check('layout: hint is inside the viewport', inViewport(win, $(win, 'hint')));
+  var worstBg = BG.map(function (v) { return Math.round(v * 0.82 + 255 * 0.18); });
+  var btnRatio = ratio(parseRgb(win.getComputedStyle($(win, 'clearBtn')).color), worstBg);
+  var hintRatio = ratio(parseRgb(win.getComputedStyle($(win, 'hint')).color), BG);
+  check('contrast: button text at least 4.5:1 even over a bright mask', btnRatio >= 4.5, btnRatio.toFixed(2));
+  check('contrast: hint text at least 4.5:1', hintRatio >= 4.5, hintRatio.toFixed(2));
+}
+
+async function demoShot() { await load(''); }
+async function drawnShot() {
+  var win = await load('');
+  await sleep(300);
+  await drawCurve(win, 40);
+  await sleep(3500);
+}
+
+(async function main() {
+  try {
+    if (SCENARIO === 'demo-shot') await demoShot();
+    else if (SCENARIO === 'drawn-shot') await drawnShot();
+    else await runChecks();
+  } catch (err) {
+    check('harness ran to the end', false, String(err && err.stack || err));
+  }
+  if (SCENARIO === 'checks') {
+    log('SUMMARY ' + passed + ' passed, ' + failed + ' failed, width ' + (frame ? frame.contentWindow.innerWidth : '?'));
+    log('HARNESS-DONE');
+    out.style.display = 'block';
+  }
+})();
+</script>
+</body>
+</html>

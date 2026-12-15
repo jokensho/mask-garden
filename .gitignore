@@ -6,6 +6,9 @@ Thumbs.db
 .env
 .env.local
 
+# Throwaway browser profiles from tests/run-checks.mjs
+tests/work/
+
 # Dependencies / build output
 node_modules/
 dist/
