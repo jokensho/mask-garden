@@ -59,10 +59,6 @@
     position: fixed;
     top: 18px;
     right: 20px;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
     z-index: 5;
   }
   /* A solid backing keeps the label readable (4.5:1 or better) even when a
@@ -91,20 +87,7 @@
     border-color: rgba(255, 214, 10, 0.75);
     color: #ffd60a;
   }
-  #composeBar {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-    max-height: 0;
-    opacity: 0;
-    overflow: hidden;
-    transition: all 0.25s ease;
-  }
-  #composeBar.show {
-    max-height: 140px;
-    opacity: 1;
-  }
+  #composeBar[hidden], #composeBar:not(.show) { display: none; }
   /* The bar itself ignores the pointer so the empty stretch beside the
      thumbnails stays drawable; only the buttons and thumbnails take clicks. */
   #galleryBar {
@@ -164,15 +147,78 @@
     0%, 100% { box-shadow: 0 0 6px 1px rgba(255,214,10,0.25); }
     50% { box-shadow: 0 0 16px 4px rgba(255,214,10,0.55); }
   }
-  #modeRow, #fileRow {
-    display: flex;
-    gap: 6px;
+  /* ---------- menu drawer: a side panel, a bottom sheet on phones ---------- */
+  #scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: rgba(8, 8, 11, 0.35);
   }
-  #fileRow {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    max-width: calc(100vw - 40px);
+  #drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(340px, 100vw);
+    box-sizing: border-box;
+    z-index: 20;
+    overflow-y: auto;
+    padding: 16px 20px 28px;
+    background: #1b1b21;
+    border-left: 1px solid rgba(240, 235, 220, 0.25);
+    color: #e8e3d4;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-user-select: text;
+    user-select: text;
+    animation: drawerIn 0.25s ease;
   }
+  @keyframes drawerIn { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes sheetIn { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (max-width: 600px) {
+    #drawer {
+      top: auto;
+      left: 0;
+      width: auto;
+      max-height: 72vh;
+      border-left: 0;
+      border-top: 1px solid rgba(240, 235, 220, 0.25);
+      border-radius: 16px 16px 0 0;
+      animation-name: sheetIn;
+    }
+  }
+  .drawerHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  #drawer h2 { margin: 0; font-size: 18px; font-weight: normal; letter-spacing: 0.1em; }
+  #drawer h3 {
+    margin: 0 0 8px;
+    font-size: 12px;
+    font-weight: normal;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #a8a396;
+  }
+  .group { padding: 14px 0; border-top: 1px solid rgba(240, 235, 220, 0.14); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+  #drawer .note { margin: 4px 0 0; font-size: 13px; color: #a8a396; }
+  #drawer .blurb { margin: 0 0 8px; }
+  .wip {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 9px;
+    border: 1px solid rgba(255, 214, 10, 0.7);
+    border-radius: 12px;
+    color: #ffd60a;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    vertical-align: 1px;
+  }
+  .links { margin: 8px 0 12px; padding-left: 18px; }
+  .links li { margin: 4px 0; }
+  #drawer a { color: #ffd60a; }
+  #drawer a:focus-visible, #drawer summary:focus-visible { outline: 2px solid #ffd60a; outline-offset: 3px; }
+  #drawer summary { cursor: pointer; padding: 4px 0; }
+  .how p { margin: 8px 0; font-size: 13px; color: #d6d1c2; }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
     .thumb:hover { transform: none; }
@@ -183,29 +229,60 @@
 
 <canvas id="stage" role="img" aria-label="Drawing area. Press and drag with a mouse or finger to draw one curve."></canvas>
 <div id="hint">Draw one curve<br>click and drag, or touch and drag.<br>It grows into a mask with its own sound.</div>
-<div id="controls" role="group" aria-label="Controls">
-  <!-- feature-gated controls start hidden; applyFeatureFlags() in the script shows what FEATURES allows -->
-  <div id="modeRow" hidden>
-    <button id="modeDrawBtn" class="ctrlBtn active">draw</button>
-    <button id="modeCanvasBtn" class="ctrlBtn">canvas</button>
-    <button id="modeCreatureBtn" class="ctrlBtn">creature</button>
-  </div>
-  <button id="hwBtn" class="ctrlBtn" aria-pressed="false">hundertwasser</button>
-  <button id="voiceBtn" class="ctrlBtn">voice: clean</button>
-  <button id="loopBtn" class="ctrlBtn" hidden>loop</button>
-  <button id="clearBtn" class="ctrlBtn" title="Remove the drawing on screen">clear</button>
-  <div id="composeBar">
-    <button id="playbackModeBtn" class="ctrlBtn" hidden>layered</button>
-    <button id="playPieceBtn" class="ctrlBtn" hidden>play piece</button>
-  </div>
-  <div id="fileRow">
-    <button id="snapshotBtn" class="ctrlBtn">save image</button>
-    <button id="shareBtn" class="ctrlBtn" title="Copy a link that reopens this drawing">copy link</button>
-    <button id="exportBtn" class="ctrlBtn">export</button>
-    <button id="importBtn" class="ctrlBtn">import</button>
-  </div>
-  <input type="file" id="importFile" accept="application/json" style="display:none">
+<div id="controls">
+  <button id="menuBtn" class="ctrlBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="drawer">Menu</button>
 </div>
+<div id="scrim" hidden></div>
+<!-- feature-gated controls start hidden; applyFeatureFlags() in the script shows what FEATURES allows -->
+<aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawerHead">
+    <h2 id="drawerTitle">Menu</h2>
+    <button id="drawerCloseBtn" class="ctrlBtn" aria-label="Close menu">close</button>
+  </div>
+
+  <section class="group" aria-labelledby="gSound">
+    <h3 id="gSound">Sound</h3>
+    <div class="row">
+      <button id="voiceBtn" class="ctrlBtn" title="Change the timbre of the next drawing">voice: clean</button>
+      <button id="hwBtn" class="ctrlBtn" aria-pressed="false" title="Earthy palette, ringed shapes, a wobblier tone">hundertwasser</button>
+    </div>
+    <p class="note">Voice and style apply to the next drawing you make.</p>
+  </section>
+
+  <section class="group" id="expGroup" aria-labelledby="gExp" hidden>
+    <h3 id="gExp">Modes</h3>
+    <div id="modeRow" class="row" hidden>
+      <button id="modeDrawBtn" class="ctrlBtn active">draw</button>
+      <button id="modeCanvasBtn" class="ctrlBtn">canvas</button>
+      <button id="modeCreatureBtn" class="ctrlBtn">creature</button>
+    </div>
+    <div class="row">
+      <button id="loopBtn" class="ctrlBtn" hidden>loop</button>
+    </div>
+    <div id="composeBar" class="row">
+      <button id="playbackModeBtn" class="ctrlBtn" hidden>layered</button>
+      <button id="playPieceBtn" class="ctrlBtn" hidden>play piece</button>
+    </div>
+  </section>
+
+  <section class="group" aria-labelledby="gShare">
+    <h3 id="gShare">Share</h3>
+    <div class="row">
+      <button id="shareBtn" class="ctrlBtn" title="Copy a link that reopens this drawing">copy link</button>
+      <button id="snapshotBtn" class="ctrlBtn">save image</button>
+      <button id="exportBtn" class="ctrlBtn" hidden>export</button>
+      <button id="importBtn" class="ctrlBtn" hidden>import</button>
+    </div>
+    <input type="file" id="importFile" accept="application/json" style="display:none">
+  </section>
+
+  <section class="group" aria-labelledby="gDrawing">
+    <h3 id="gDrawing">Drawing</h3>
+    <div class="row">
+      <button id="clearBtn" class="ctrlBtn" title="Remove the drawing on screen">clear</button>
+    </div>
+  </section>
+</aside>
 <div id="galleryBar">
   <button id="newBtn" class="ctrlBtn" aria-label="New blank drawing" title="New blank drawing">+</button>
   <div id="gallery" role="group" aria-label="Saved drawings"></div>
@@ -232,7 +309,8 @@
     playPiece: false,      // play every placed mask at once or in order
     firstVisitDemo: true,  // animated sample curve for a first-time visitor
     newDrawingButton: true,
-    share: true            // copy-link (curve in the URL hash)
+    share: true,           // copy-link (curve in the URL hash) and the shared-link playback view
+    exportImport: false    // export and import of a whole session as a .json file
   };
 
   // ---------- setup ----------
@@ -257,6 +335,11 @@
   var newBtn = document.getElementById('newBtn');
   var shareBtn = document.getElementById('shareBtn');
   var modeRowEl = document.getElementById('modeRow');
+  var expGroupEl = document.getElementById('expGroup');
+  var menuBtn = document.getElementById('menuBtn');
+  var drawerEl = document.getElementById('drawer');
+  var scrimEl = document.getElementById('scrim');
+  var drawerCloseBtn = document.getElementById('drawerCloseBtn');
   var statusEl = document.getElementById('status');
 
   var BG = '#15151a';
@@ -275,8 +358,56 @@
     playPieceBtn.hidden = !FEATURES.playPiece;
     newBtn.hidden = !FEATURES.newDrawingButton;
     shareBtn.hidden = !FEATURES.share;
+    exportBtn.hidden = !FEATURES.exportImport;
+    importBtn.hidden = !FEATURES.exportImport;
+    // the Modes group is empty unless one of its features is on
+    expGroupEl.hidden = !(FEATURES.canvasMode || FEATURES.creatureMode || FEATURES.loop || FEATURES.playbackModes || FEATURES.playPiece);
   }
   applyFeatureFlags();
+
+  // ---------- menu drawer ----------
+  // A dialog that opens over the right edge (the bottom on phones). Opening
+  // moves focus to the close button, Tab stays inside, Escape or a click on
+  // the dimmed canvas closes it, and focus goes back to where it came from.
+  var drawerReturnFocus = null;
+
+  function drawerIsOpen() { return !drawerEl.hidden; }
+
+  function openDrawer() {
+    if (drawerIsOpen()) return;
+    drawerReturnFocus = document.activeElement;
+    drawerEl.hidden = false;
+    scrimEl.hidden = false;
+    menuBtn.setAttribute('aria-expanded', 'true');
+    drawerCloseBtn.focus();
+  }
+
+  function closeDrawer() {
+    if (!drawerIsOpen()) return;
+    drawerEl.hidden = true;
+    scrimEl.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+    var back = drawerReturnFocus && document.body.contains(drawerReturnFocus) && drawerReturnFocus !== document.body ? drawerReturnFocus : menuBtn;
+    drawerReturnFocus = null;
+    back.focus();
+  }
+
+  menuBtn.addEventListener('click', function () { if (drawerIsOpen()) closeDrawer(); else openDrawer(); });
+  drawerCloseBtn.addEventListener('click', closeDrawer);
+  scrimEl.addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', function (e) {
+    if (!drawerIsOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeDrawer(); return; }
+    if (e.key !== 'Tab') return;
+    var items = Array.prototype.filter.call(
+      drawerEl.querySelectorAll('button, a[href], summary'),
+      function (el) { return el.offsetParent !== null && !el.disabled; });
+    if (!items.length) return;
+    var first = items[0], last = items[items.length - 1];
+    if (!drawerEl.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 
   function prefersReducedMotion() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -1374,6 +1505,7 @@
   }
 
   snapshotBtn.addEventListener('click', function () {
+    closeDrawer();
     try {
       triggerDownload(stage.toDataURL('image/png'), 'mask-garden-' + Date.now() + '.png');
     } catch (err) {
@@ -1446,6 +1578,7 @@
   }
 
   clearBtn.addEventListener('click', function () {
+    closeDrawer();
     if (mode !== 'draw') {
       composition = [];
       renderComposition();
@@ -1710,6 +1843,7 @@
   }
 
   shareBtn.addEventListener('click', function () {
+    closeDrawer();
     if (!shownMask) {
       showStatus('Draw a curve first, then copy its link.');
       return;
