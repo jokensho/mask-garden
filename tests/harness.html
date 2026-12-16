@@ -55,8 +55,8 @@ async function reload(win, hash) { return load(hash, true); }
 function $(win, id) { return win.document.getElementById(id); }
 
 // pixels that differ from the page background, sampled every 4th pixel
-function ink(win) {
-  var c = $(win, 'stage');
+function ink(win, id) {
+  var c = $(win, id || 'stage');
   var d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
   var n = 0;
   for (var i = 0; i < d.length; i += 16) {
@@ -179,19 +179,49 @@ async function runChecks() {
   check('plus: a thumbnail brings its drawing back', ink(win) > 100);
 
   // ---- sharing ----
+  // the clipboard is stubbed so the copied text can be read back
+  var copied = null;
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: function (txt) { copied = txt; return Promise.resolve(); } } });
+  $(win, 'shareBtn').click();
+  await sleep(300);
+  check('share: the copied link carries the curve in its hash', !!copied && copied.indexOf('#d=') > 0, copied ? 'length ' + copied.length : 'nothing copied');
+  check('share: a successful copy leaves the address bar alone', win.location.hash === '');
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: function () { return Promise.reject(new Error('denied')); } } });
   $(win, 'shareBtn').click();
   await sleep(300);
   var hash = win.location.hash;
-  check('share: curve is in the URL hash', hash.indexOf('#d=') === 0, 'hash length ' + hash.length);
+  check('share: when copying fails the curve is put in the URL hash', hash.indexOf('#d=') === 0, 'hash length ' + hash.length);
+
+  // ---- shared-link view: playback only ----
   var other = await load(hash);
-  await sleep(500);
-  check('share: link reopens the drawing', thumbs(other) === 1 && ink(other) > 100, 'thumbs ' + thumbs(other) + ', ink ' + ink(other));
+  await sleep(150);
+  var card = $(other, 'postcard');
+  var earlyInk = ink(other, 'cardCanvas');
+  check('shared view: the postcard is showing', shown(card) && inViewport(other, card));
+  check('shared view: the toy is not (canvas, Menu, plus, thumbnails, hint)', ['stage', 'menuBtn', 'newBtn', 'gallery', 'hint', 'drawer'].every(function (id) { return !shown($(other, id)); }));
+  var cardButtons = Array.prototype.slice.call(other.document.querySelectorAll('button, a[href]')).filter(shown).map(function (el) { return el.id; });
+  check('shared view: the only controls are Play and Draw your own', cardButtons.sort().join(',') === 'cardPlayBtn,drawYourOwn', cardButtons.join(','));
+  await sleep(1500);
+  var laterInk = ink(other, 'cardCanvas');
+  check('shared view: the curve is drawn and animated (it grows in)', laterInk > 100 && laterInk > earlyInk, 'ink ' + earlyInk + ' then ' + laterInk);
+  var own = $(other, 'drawYourOwn');
+  check('shared view: "Draw your own" links to the page without the hash', own.getAttribute('href').indexOf('#') < 0 && /index\.html$/.test(own.pathname), own.getAttribute('href'));
+  check('shared view: Play button is named and focusable', $(other, 'cardPlayBtn').textContent.trim() === 'Play' && $(other, 'cardPlayBtn').tabIndex >= 0);
+  check('shared view: nothing was saved to storage', other.localStorage.getItem('maskGardenSession') === null);
+  check('shared view: no horizontal overflow', other.document.documentElement.scrollWidth <= other.innerWidth);
+  $(other, 'cardPlayBtn').click();
+  await sleep(200);
+  check('shared view: Play restarts the growth', ink(other, 'cardCanvas') < laterInk);
+  var plain = await load('');
+  await sleep(300);
+  check('no hash: the normal toy opens, not the postcard', shown($(plain, 'stage')) && shown($(plain, 'menuBtn')) && !shown($(plain, 'postcard')));
+  win = plain;
   var junk = await load('#d=%%%not-base64');
   await sleep(300);
-  check('share: junk hash is ignored', thumbs(junk) === 0);
+  check('share: junk hash is ignored', thumbs(junk) === 0 && !shown($(junk, 'postcard')) && shown($(junk, 'stage')));
   var hostile = await load('#d=' + btoa(JSON.stringify({ v: 1, points: [{ x: 0, y: 0 }], widths: [1] })));
   await sleep(300);
-  check('share: malformed drawing is ignored', thumbs(hostile) === 0);
+  check('share: malformed drawing is ignored', thumbs(hostile) === 0 && !shown($(hostile, 'postcard')));
 
   // ---- menu drawer ----
   win = await load('');

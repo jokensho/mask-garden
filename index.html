@@ -219,6 +219,57 @@
   #drawer a:focus-visible, #drawer summary:focus-visible { outline: 2px solid #ffd60a; outline-offset: 3px; }
   #drawer summary { cursor: pointer; padding: 4px 0; }
   .how p { margin: 8px 0; font-size: 13px; color: #d6d1c2; }
+  /* ---------- shared-link view: one drawing on a postcard ---------- */
+  #postcard {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: #15151a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+  }
+  .cardPaper {
+    position: relative;
+    box-sizing: border-box;
+    width: min(92vw, 640px, calc((100vh - 170px) * 1.25));
+    padding: 14px 14px 10px;
+    background: #f1e8d0;
+    border: 1px solid #c9bb96;
+    border-radius: 4px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    transform: rotate(-0.6deg);
+  }
+  #cardCanvas { display: block; width: 100%; aspect-ratio: 4 / 3; background: #15151a; border-radius: 2px; }
+  .cardLine {
+    margin: 8px 0 0;
+    text-align: center;
+    font-style: italic;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    color: #4a4232;
+  }
+  .cardStamp {
+    position: absolute;
+    top: 22px;
+    right: 22px;
+    padding: 4px 8px;
+    border: 2px dashed rgba(241, 232, 208, 0.85);
+    color: #f1e8d0;
+    background: rgba(21, 21, 26, 0.7);
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    text-align: center;
+    transform: rotate(4deg);
+    pointer-events: none;
+  }
+  .cardActions { display: flex; gap: 12px; align-items: center; }
+  .cardActions .ctrlBtn { font-size: 14px; padding: 9px 22px; text-decoration: none; display: inline-block; }
+  .cardActions a.ctrlBtn { color: #cfcabb; }
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
     .thumb:hover { transform: none; }
@@ -308,6 +359,17 @@
   <button id="newBtn" class="ctrlBtn" aria-label="New blank drawing" title="New blank drawing">+</button>
   <div id="gallery" role="group" aria-label="Saved drawings"></div>
 </div>
+<main id="postcard" hidden>
+  <div class="cardPaper">
+    <div class="cardStamp" aria-hidden="true">Mask<br>Garden</div>
+    <canvas id="cardCanvas" role="img" aria-label="A drawing someone shared, growing into a mask"></canvas>
+    <p class="cardLine">A drawing sent from the Mask Garden</p>
+  </div>
+  <div class="cardActions">
+    <button id="cardPlayBtn" class="ctrlBtn">Play</button>
+    <a id="drawYourOwn" class="ctrlBtn" href="./">Draw your own</a>
+  </div>
+</main>
 <div id="status" role="status" aria-live="polite"></div>
 
 <!-- async: audio is best-effort, so a slow load must not hold up the first paint and the demo.
@@ -1841,21 +1903,72 @@
     return cleanSharedMask(JSON.parse(atob(b64)));
   }
 
-  // true when the page was opened from a share link and a drawing was loaded
-  function loadSharedDrawing() {
+  // The drawing in the address bar, or null when there is none or it is not
+  // valid. No side effects: the caller decides what to do with it.
+  function readSharedDrawing() {
     var match = new RegExp('[#&]' + SHARE_PARAM + '([A-Za-z0-9_-]+)').exec(location.hash);
-    if (!match || match[1].length > SHARE_MAX_CODE_LENGTH) return false;
+    if (!match || match[1].length > SHARE_MAX_CODE_LENGTH) return null;
     try {
-      var mask = decodeShare(match[1]);
-      if (!mask) return false;
-      masks.push(mask);
-      addToGallery(mask);
-      shownMask = mask;
-      return true;
+      return decodeShare(match[1]);
     } catch (err) {
       console.warn('Mask Garden: could not read the shared drawing', err);
-      return false;
+      return null;
     }
+  }
+
+  // ---------- shared-link view ----------
+  // A link with a drawing in its hash opens this playback-only view instead
+  // of the toy: the one curve, growing in on a loop inside a postcard frame.
+  // Nothing is restored from or written to storage, so someone's own garden
+  // is untouched. Browsers block sound until a tap, hence the Play button.
+  var CARD_HOLD_MS = 2600;
+  var CARD_GAP_MS = 700;
+
+  function startPostcard(mask) {
+    [stage, hint, document.getElementById('controls'), document.getElementById('galleryBar'), drawerEl, scrimEl].forEach(function (el) { el.hidden = true; });
+    document.title = 'A drawing shared from Mask Garden';
+    var card = document.getElementById('postcard');
+    var cardCanvas = document.getElementById('cardCanvas');
+    var cctx = cardCanvas.getContext('2d');
+    var playBtn = document.getElementById('cardPlayBtn');
+    document.getElementById('drawYourOwn').href = location.pathname + location.search;
+    card.hidden = false;
+
+    var cw = 0, ch = 0;
+    function sizeCard() {
+      var r = cardCanvas.getBoundingClientRect();
+      cw = r.width; ch = r.height;
+      cardCanvas.width = Math.round(cw * DPR);
+      cardCanvas.height = Math.round(ch * DPR);
+      cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+    function paintCard(t) {
+      cctx.fillStyle = BG;
+      cctx.fillRect(0, 0, cw, ch);
+      if (t !== null) renderMask(cctx, mask, cw, ch, t);
+    }
+
+    var growMs = Math.max(200, mask.audio.duration * 1000);
+    var cycleMs = growMs + CARD_HOLD_MS + CARD_GAP_MS;
+    var start = performance.now();
+    var still = prefersReducedMotion();
+    function cardFrame(now) {
+      requestAnimationFrame(cardFrame);
+      if (still) return;
+      var el = (now - start) % cycleMs;
+      if (el < growMs) paintCard(el / growMs);
+      else if (el < growMs + CARD_HOLD_MS) paintCard(1);
+      else paintCard(null);
+    }
+    sizeCard();
+    paintCard(1);
+    window.addEventListener('resize', function () { sizeCard(); if (still) paintCard(1); });
+    requestAnimationFrame(cardFrame);
+
+    playBtn.addEventListener('click', function () {
+      playMask(mask);
+      start = performance.now(); // restart the growth so the picture and the sound begin together
+    });
   }
 
   function copyText(text) {
@@ -1870,9 +1983,11 @@
       return;
     }
     var url = location.href.split('#')[0] + '#' + SHARE_PARAM + encodeShare(shownMask);
-    try { history.replaceState(null, '', url); } catch (err) { /* some embeds forbid it; the copy below still works */ }
     copyText(url).then(function (copied) {
-      showStatus(copied ? 'Link copied.' : 'The link is now in the address bar. Copy it from there.');
+      if (copied) { showStatus('Link copied.'); return; }
+      // no clipboard here: put the link in the address bar so it can be copied by hand
+      try { history.replaceState(null, '', url); } catch (err) { /* some embeds forbid it */ }
+      showStatus('The link is now in the address bar. Copy it from there.');
     });
   });
 
@@ -1987,12 +2102,17 @@
   }
   requestAnimationFrame(creatureTick);
 
-  tryRestoreSession();
-  var openedFromShare = FEATURES.share && loadSharedDrawing();
   window.addEventListener('resize', resize);
-  resize();
-  updateHint();
-  if (!openedFromShare && shouldPlayDemo()) startDemo();
+  resize(); // sizes the stage first: a shared drawing's audio is built against it
+  var sharedMask = FEATURES.share ? readSharedDrawing() : null;
+  if (sharedMask) {
+    startPostcard(sharedMask);
+  } else {
+    tryRestoreSession();
+    resize();
+    updateHint();
+    if (shouldPlayDemo()) startDemo();
+  }
 })();
 </script>
 </body>
