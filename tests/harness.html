@@ -207,7 +207,7 @@ async function runChecks() {
   var labelEl = $(win, drawer.getAttribute('aria-labelledby'));
   check('drawer: dialog role, aria-modal and a label that resolves', drawer.getAttribute('role') === 'dialog' && drawer.getAttribute('aria-modal') === 'true' && !!labelEl && labelEl.textContent.trim() !== '');
   var groupNames = Array.prototype.map.call(drawer.querySelectorAll('h3'), function (h) { return h.textContent.trim(); }).filter(function (t, i) { return visible(drawer.querySelectorAll('h3')[i]); });
-  check('drawer: groups Sound and Share are there', ['Sound', 'Share'].every(function (g) { return groupNames.indexOf(g) >= 0; }), groupNames.join(','));
+  check('drawer: groups Sound, Share and About are there', ['Sound', 'Share', 'About'].every(function (g) { return groupNames.indexOf(g) >= 0; }), groupNames.join(','));
   ['exportBtn', 'importBtn', 'loopBtn', 'modeCanvasBtn', 'modeCreatureBtn', 'playbackModeBtn', 'playPieceBtn'].forEach(function (id) {
     check('drawer open, flag off: ' + id + ' still hidden', !visible($(win, id)));
   });
@@ -231,6 +231,25 @@ async function runChecks() {
   $(win, 'scrim').click();
   await sleep(200);
   check('drawer: a click on the dimmed canvas closes it', !shown(drawer) && win.document.activeElement === menu);
+
+  // ---- about section ----
+  win = await load('');
+  $(win, 'menuBtn').click();
+  await sleep(300);
+  var about = $(win, 'about');
+  var blurb = about.querySelector('.blurb').textContent;
+  check('about: blurb says a small art toy, still growing', /small art toy, still growing/.test(blurb), blurb.trim());
+  check('about: work-in-progress tag is there', !!about.querySelector('.wip') && /work in progress/i.test(about.querySelector('.wip').textContent));
+  var links = Array.prototype.slice.call(about.querySelectorAll('#aboutLinks a'));
+  var linkText = links.map(function (a) { return a.textContent; }).join(' | ');
+  check('about: three links (Miro, Matisse, Hundertwasser)', links.length === 3 && /Mir/.test(linkText) && /Matisse/.test(linkText) && /Hundertwasser/.test(linkText), linkText);
+  check('about: links are https, open safely in a new tab', links.every(function (a) { return /^https:\/\//.test(a.href) && a.target === '_blank' && /noopener/.test(a.rel); }));
+  var how = $(win, 'howItWorks');
+  check('about: "How it works" starts collapsed', how.tagName === 'DETAILS' && !how.open);
+  how.querySelector('summary').click();
+  await sleep(150);
+  check('about: "How it works" opens and explains shape, colour and sound', how.open && /Shape/.test(how.textContent) && /Colour/.test(how.textContent) && /Sound/.test(how.textContent) && shown(how.querySelector('.how')));
+  win.document.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 
   // ---- layout at this width, accessibility ----
   win = await load('');

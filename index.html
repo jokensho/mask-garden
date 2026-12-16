@@ -282,6 +282,27 @@
       <button id="clearBtn" class="ctrlBtn" title="Remove the drawing on screen">clear</button>
     </div>
   </section>
+
+  <section class="group" id="about" aria-labelledby="gAbout">
+    <h3 id="gAbout">About</h3>
+    <p class="blurb">Mask Garden is a small art toy, still growing. <span class="wip">work in progress</span></p>
+    <p class="note">Inspired by three artists. Official sites where they were reachable, Wikipedia otherwise.</p>
+    <ul class="links" id="aboutLinks">
+      <li><a href="https://successiomiro.com/" target="_blank" rel="noopener noreferrer">Joan Mir&oacute; (Successi&oacute; Mir&oacute;)</a></li>
+      <li><a href="https://www.musee-matisse-nice.org/en/" target="_blank" rel="noopener noreferrer">Henri Matisse (Mus&eacute;e Matisse, Nice)</a></li>
+      <li><a href="https://www.hundertwasser.com/" target="_blank" rel="noopener noreferrer">Friedensreich Hundertwasser</a></li>
+    </ul>
+    <details id="howItWorks">
+      <summary>How it works</summary>
+      <div class="how">
+        <p><strong>Shape.</strong> Your curve is resampled to 42 even steps and smoothed. The ribbon tends to be fullest in the middle and tapers to nothing at both ends, with a gentle wobble. Its base width follows the length of your stroke (longer strokes make wider ribbons, within a limit).</p>
+        <p><strong>Accents.</strong> Two to four petal-shaped blobs sit along the curve, and one or two small eyes sit at the sharpest turn. About two drawings in five get a thin outline.</p>
+        <p><strong>Colour.</strong> Colour does not come from the curve. Each drawing picks one of five flat palettes at random (the Matisse and Miro kind). With the hundertwasser toggle on, it picks an earthy ochre, terracotta and green palette instead, and adds two nested rings inside the ribbon.</p>
+        <p><strong>Sound.</strong> Height becomes pitch: the top of your curve is the highest note and the bottom the lowest, spread over about F3 to A5. Sharper turns open a low-pass filter (from 350 up to about 4,150 Hz with the clean voice), so corners sound brighter. How fast you drew sets the vibrato: slow stretches are steady, quick ones wobble. Two oscillators are blended, and the voice you chose changes their waveforms, the filter range, the vibrato and the reverb.</p>
+        <p><strong>Time.</strong> The sound lasts between 1.1 and 3.2 seconds, longer for longer strokes, and the mask grows in along its curve over exactly that time.</p>
+      </div>
+    </details>
+  </section>
 </aside>
 <div id="galleryBar">
   <button id="newBtn" class="ctrlBtn" aria-label="New blank drawing" title="New blank drawing">+</button>
