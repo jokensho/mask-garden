@@ -580,7 +580,7 @@
     }
 
     // hundertwasser: inset "tree ring" / onion-dome bands nested inside
-    // the main ribbon, alternating palette colors — the spiral/concentric
+    // the main ribbon, alternating palette colors: the spiral/concentric
     // motif in place of a single flat fill.
     if (mask.style === 'hundertwasser') {
       var ringWidthsA = mask.widths.map(function (ww) { return ww * 0.6; });
@@ -916,9 +916,9 @@
     var osc2 = new Tone.Oscillator({ type: voiceCfg.osc2, detune: isHW ? voiceCfg.detune + 16 : voiceCfg.detune });
     var filter = new Tone.Filter({ frequency: voiceCfg.filterBase, type: 'lowpass', Q: voiceCfg.q });
     var vibrato = new Tone.Vibrato({ frequency: 5, depth: voiceCfg.vibDepth });
-    // hundertwasser gets a second, slow vibrato stage in series — an
+    // hundertwasser gets a second, slow vibrato stage in series, an
     // organic, imperfect wobble instead of the cleaner two-oscillator tone
-    // used everywhere else ("the straight line is godless" — Hundertwasser).
+    // used everywhere else ("the straight line is godless", Hundertwasser).
     var vibrato2 = isHW ? new Tone.Vibrato({ frequency: 0.45, depth: 0.2 }) : null;
     var gain = new Tone.Gain(0);
 
@@ -947,7 +947,7 @@
       osc2.frequency.linearRampToValueAtTime(fs.v * 1.003, now + fs.t + 0.001);
     });
     // filter/vibrato samples were computed against the 'clean' baseline
-    // (400Hz base, 0.05 depth) — rescale them relative to this voice's own
+    // (400Hz base, 0.05 depth), so rescale them relative to this voice's own
     // baseline so each preset's character actually comes through in the
     // swept range, not just the starting value.
     var filterScale = voiceCfg.filterBase / 400;
@@ -1045,7 +1045,7 @@
 
   // ---------- persistence (localStorage) + export/import ----------
   // masks and composition instances are plain data (no functions), so
-  // they serialize directly — only `thumbEl` (a DOM node) has to be left
+  // they serialize directly; only `thumbEl` (a DOM node) has to be left
   // out. Composition entries reference their mask by index into the
   // masks list rather than duplicating the mask data a second time.
   var SESSION_KEY = 'maskGardenSession';
@@ -1193,7 +1193,7 @@
         return;
       }
       // empty area: start a new freehand stroke drawn straight onto the
-      // persistent world — no background clear, so it paints on top of
+      // persistent world, with no background clear, so it paints on top of
       // whatever's already there instead of replacing it.
       stopLoop();
       drawing = true;
@@ -1755,7 +1755,7 @@
       renderMask(ctx, mask, stageW, stageH);
       ctx.restore();
     } else if (mode === 'canvas') {
-      // the whole painting breathes gently rather than a single mask —
+      // the whole painting breathes gently rather than a single mask:
       // each instance desynced by its index so they don't pulse in unison.
       if (!composition.length) return;
       paintBackground();
@@ -1774,7 +1774,7 @@
         ctx.restore();
       });
     }
-    // creature mode needs no idle behavior of its own — it's already
+    // creature mode needs no idle behavior of its own, since it's already
     // continuously animating via creatureTick.
   }
   requestAnimationFrame(idleTick);
@@ -1784,7 +1784,7 @@
   // not a straight line) so paths curve organically instead of bouncing
   // like billiard balls; each edge bounce softly replays that creature's
   // own tone (cooldown so it doesn't spam), and each also hums quietly on
-  // its own occasional timer independent of bouncing — movement and sound
+  // its own occasional timer independent of bouncing, so movement and sound
   // both stay a little unpredictable. The frame is redrawn with a low-alpha
   // fill instead of a hard clear, so motion leaves a fading trail rather
   // than vanishing between frames. Dragging an instance pauses its physics
