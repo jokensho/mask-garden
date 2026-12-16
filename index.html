@@ -1996,7 +1996,7 @@
   // breathe gently rather than sit completely static. Stops the instant
   // there's any pointer/wheel/key interaction, or if something else is
   // already animating (a reveal or a loop).
-  var IDLE_THRESHOLD_MS = 2000; // TODO: expose as a user-adjustable setting eventually
+  var IDLE_THRESHOLD_MS = 2000; // idle time before the last mask starts to breathe
   var lastInteraction = performance.now();
   function noteInteraction() { lastInteraction = performance.now(); }
   document.addEventListener('pointerdown', noteInteraction, true);
