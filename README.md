@@ -21,19 +21,22 @@ One file, two editions. The `FEATURES` object at the top of the script in `index
 | `playPiece` | off | play every placed mask at once or in order |
 | `firstVisitDemo` | on | animated sample curve on a visitor's very first visit |
 | `newDrawingButton` | on | the "+" button beside the saved drawings |
-| `share` | on | "copy link" button |
+| `share` | on | "copy link" button and the shared-link playback view |
+| `exportImport` | off | "export" and "import" of a whole session as a `.json` file |
 
-To get the full version back, set the five "off" flags to `true`. A hidden control is removed from the tab order too. A saved session or a host message that names a switched-off mode falls back to draw mode.
+To get the full version back, set the "off" flags to `true`. A hidden control is removed from the tab order too. A saved session or a host message that names a switched-off mode falls back to draw mode.
 
 Canvas mode is off in the portfolio edition. It works, but its resize (mouse wheel) and delete (double-click) have no touch or keyboard path, it shows no hint, and it was not re-tested together with the demo, clear, new-drawing and share changes. Turn it on only after that design work.
+
+**Menu.** The canvas carries two buttons: "+" and "Menu". The menu is a side drawer (a bottom sheet at phone width) with Sound (voice and the hundertwasser toggle), Share (copy link, save image), Drawing (clear) and About. It is a modal dialog: focus moves in, Tab stays inside, Escape or a click on the dimmed canvas closes it, and focus returns to the Menu button. The About group has a short blurb, links to Miro, Matisse and Hundertwasser, and a collapsible "How it works" that describes how a curve becomes shape, colour and sound.
 
 **First visit.** A fresh visitor sees one sample curve drawn, grow into a mask and fade out. It is drawn on the canvas only (nothing is saved), the first pointer-down ends it, and it never plays again once it has finished or the visitor has drawn (flag `maskGardenDemoSeen` in local storage). With `prefers-reduced-motion` it shows the finished sample mask without animation, and stays until the visitor draws.
 
 **Clear and new.** "clear" removes the drawing on screen for good (stage, thumbnail and stored session). "+" keeps every saved drawing and opens a blank screen.
 
-**Sharing.** "copy link" puts the whole mask into the URL hash (`#d=<base64url JSON>`, about 2.5 KB) and copies the address, so the link reopens the same drawing from any copy of the static file. Audio is rebuilt from the curve. The hash is untrusted input: every field is checked and capped, and it only ever feeds canvas drawing. "save image" is the picture version.
+**Sharing.** "copy link" puts the whole mask into the URL hash (`#d=<base64url JSON>`, about 2.5 KB) and copies the address, so the link reopens the same drawing from any copy of the static file. Audio is rebuilt from the curve. The hash is untrusted input: every field is checked and capped, and it only ever feeds canvas drawing. "save image" is the picture version. A link that carries a drawing opens a playback-only view instead of the toy: the one curve growing in on a loop inside a postcard frame, a Play button (browsers block sound until a tap) and a "Draw your own" link to the page without the hash. That view reads and writes nothing in local storage. "copy link" only puts the link in the address bar when the clipboard is unavailable, so reloading the page after copying still gives the toy.
 
-**Tests.** `node tests/run-checks.mjs [page] [width] [height]` drives headless Chromium (`/snap/bin/chromium`, over a debugging pipe, in real time) through `tests/harness.html` and prints PASS or FAIL lines: the demo, clear-then-wait-ten-seconds (the regression check; it fails on the build before the fix), the plus button, sharing, layout at the given width, accessible names and contrast. Pass an older copy of `index.html` as the first argument to watch the clear checks fail. Virtual time is deliberately not used, because it stops `requestAnimationFrame` from keeping pace and the checks would pass without testing anything.
+**Tests.** `node tests/run-checks.mjs [page] [width] [height]` drives headless Chromium (`/snap/bin/chromium`, over a debugging pipe, in real time) through `tests/harness.html` and prints PASS or FAIL lines: the demo, clear-then-wait-ten-seconds (the regression check; it fails on the build before the fix), the plus button, the menu drawer, the About section, sharing and the shared-link view, layout at the given width, accessible names and contrast. `SHOT=<file.png>` with `SCENARIO=drawer-shot`, `about-shot` or `shared-shot` takes a screenshot instead. Pass an older copy of `index.html` as the first argument to watch the clear checks fail. Virtual time is deliberately not used, because it stops `requestAnimationFrame` from keeping pace and the checks would pass without testing anything.
 
 ## How it works
 
