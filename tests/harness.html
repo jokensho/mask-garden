@@ -17,7 +17,7 @@
 // below cost a second or two of real time. Results land in #out and are
 // printed by the runner from the dumped DOM.
 //   ?target=<url of the page under test>  default ../index.html
-//   &scenario=checks | demo-shot | drawn-shot
+//   &scenario=checks | demo-shot | drawn-shot | drawer-shot | about-shot | shared-shot
 var params = new URLSearchParams(location.search);
 var TARGET = params.get('target') || '../index.html';
 var SCENARIO = params.get('scenario') || 'checks';
@@ -205,7 +205,7 @@ async function runChecks() {
   var laterInk = ink(other, 'cardCanvas');
   check('shared view: the curve is drawn and animated (it grows in)', laterInk > 100 && laterInk > earlyInk, 'ink ' + earlyInk + ' then ' + laterInk);
   var own = $(other, 'drawYourOwn');
-  check('shared view: "Draw your own" links to the page without the hash', own.getAttribute('href').indexOf('#') < 0 && /index\.html$/.test(own.pathname), own.getAttribute('href'));
+  check('shared view: "Draw your own" links to the page without the hash', own.getAttribute('href').indexOf('#') < 0 && own.pathname === other.location.pathname, own.getAttribute('href'));
   check('shared view: Play button is named and focusable', $(other, 'cardPlayBtn').textContent.trim() === 'Play' && $(other, 'cardPlayBtn').tabIndex >= 0);
   check('shared view: nothing was saved to storage', other.localStorage.getItem('maskGardenSession') === null);
   check('shared view: no horizontal overflow', other.document.documentElement.scrollWidth <= other.innerWidth);
@@ -314,12 +314,37 @@ async function drawnShot() {
   await sleep(300);
   await drawCurve(win, 40);
   await sleep(3500);
+  return win;
+}
+
+async function drawerShot(withAbout) {
+  var win = await drawnShot();
+  $(win, 'menuBtn').click();
+  await sleep(400);
+  if (withAbout) {
+    $(win, 'howItWorks').querySelector('summary').click();
+    await sleep(200);
+    $(win, 'about').scrollIntoView();
+    await sleep(300);
+  }
+}
+async function sharedShot() {
+  var win = await drawnShot();
+  var copied = null;
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: function (txt) { copied = txt; return Promise.resolve(); } } });
+  $(win, 'shareBtn').click();
+  await sleep(300);
+  await load(copied.slice(copied.indexOf('#')), true);
+  await sleep(1800);
 }
 
 (async function main() {
   try {
     if (SCENARIO === 'demo-shot') await demoShot();
     else if (SCENARIO === 'drawn-shot') await drawnShot();
+    else if (SCENARIO === 'drawer-shot') await drawerShot(false);
+    else if (SCENARIO === 'about-shot') await drawerShot(true);
+    else if (SCENARIO === 'shared-shot') await sharedShot();
     else await runChecks();
   } catch (err) {
     check('harness ran to the end', false, String(err && err.stack || err));
