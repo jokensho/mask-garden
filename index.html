@@ -25,6 +25,22 @@
     cursor: crosshair;
   }
   [hidden] { display: none !important; }
+  /* The garden view's single main landmark. Sized to the body so the stage's
+     percentage height keeps resolving exactly as it did when the stage was a
+     direct child of the body. */
+  #garden { width: 100%; height: 100%; }
+  /* Present for screen readers, invisible on screen. */
+  .visuallyHidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
   /* Solid cream on the dark ground: about 6:1, above the 4.5:1 minimum. It
      sits low on the screen so the first-visit demo curve is never covered. */
   #hint {
@@ -278,6 +294,8 @@
 </head>
 <body>
 
+<main id="garden">
+<h1 class="visuallyHidden">Mask Garden</h1>
 <canvas id="stage" role="img" aria-label="Drawing area. Press and drag with a mouse or finger to draw one curve."></canvas>
 <div id="hint">Draw one curve<br>click and drag, or touch and drag.<br>It grows into a mask with its own sound.</div>
 <div id="controls">
@@ -359,6 +377,7 @@
   <button id="newBtn" class="ctrlBtn" aria-label="New blank drawing" title="New blank drawing">+</button>
   <div id="gallery" role="group" aria-label="Saved drawings"></div>
 </div>
+</main>
 <main id="postcard" hidden>
   <div class="cardPaper">
     <div class="cardStamp" aria-hidden="true">Mask<br>Garden</div>
@@ -1925,7 +1944,8 @@
   var CARD_GAP_MS = 700;
 
   function startPostcard(mask) {
-    [stage, hint, document.getElementById('controls'), document.getElementById('galleryBar'), drawerEl, scrimEl].forEach(function (el) { el.hidden = true; });
+    // the whole garden view, drawer and scrim included, is one landmark
+    document.getElementById('garden').hidden = true;
     document.title = 'A drawing shared from Mask Garden';
     var card = document.getElementById('postcard');
     var cardCanvas = document.getElementById('cardCanvas');
