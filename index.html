@@ -919,11 +919,16 @@
   // way revealMask grows a single mask in draw mode: the instance is kept
   // out of `composition` until its reveal finishes, so it animates on top
   // of the (already fully-formed) rest of the world instead of popping in.
+  // It takes a serial like revealMask does, so a clear or a newer reveal
+  // during the grow-in cancels it instead of pushing the instance back into
+  // the composition when its frames finish.
   function revealInstance(inst, onDone) {
+    var serial = ++revealSerial;
     revealing = true;
     var start = performance.now();
     var dur = Math.max(200, inst.mask.audio.duration * 1000);
     function frame(now) {
+      if (serial !== revealSerial) return;
       var t = Math.min(1, (now - start) / dur);
       renderComposition();
       ctx.save();
