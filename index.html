@@ -1702,7 +1702,13 @@
   //     palette: ['#rrggbb', ...], voice: 'clean' | 'warm' | 'glass' | 'deep' }] }
   //   { type: 'maskGarden.clear' } empties the garden.
   // Higher on screen means higher pitch, so a host can encode pitch in the curve's height.
+  // Messages are accepted only from allowlisted origins, same origin by
+  // default: without this check, any page embedding the garden could add
+  // masks to or clear a visitor's saved garden. A host on another origin
+  // must be added to MESSAGE_ORIGINS deliberately.
+  var MESSAGE_ORIGINS = [location.origin];
   window.addEventListener('message', function (e) {
+    if (MESSAGE_ORIGINS.indexOf(e.origin) === -1) return;
     var d = e.data;
     if (!d || typeof d.type !== 'string') return;
     if (d.type === 'maskGarden.clear') {
